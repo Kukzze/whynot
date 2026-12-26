@@ -11,6 +11,9 @@ a minor version may change how commands behave.
 
 ### Fixed
 - zsh completion did nothing on the first Tab when installed as a file.
+- `whynot record` no longer waits for programs that the command leaves running.
+- `whynot explain` now gives a clue from the recorded error when the command
+  passes with the failing setup.
 
 ## 0.2.0 - 2026-12-25
 

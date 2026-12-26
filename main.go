@@ -385,7 +385,7 @@ func investigate(good, bad Snapshot, x explainFlags) int {
 	if x.json {
 		printJSON(rep.answer())
 	} else {
-		p.report(rep, bad.ExitCode)
+		p.report(rep, bad.ExitCode, bad.Stderr)
 	}
 	switch {
 	case rep.Status == "found":

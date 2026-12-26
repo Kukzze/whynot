@@ -282,7 +282,7 @@ func fix(f Factor, place string, fixed Context, lost string) string {
 	return ""
 }
 
-func (p printer) report(r Report, recordedExit int) {
+func (p printer) report(r Report, recordedExit int, recordedErr string) {
 	switch r.Status {
 	case "found":
 		lost := lostProgram(r.Failure.Output, r.Fixed)
@@ -360,7 +360,11 @@ func (p printer) report(r Report, recordedExit int) {
 	case "stopped":
 		p.f("Stopped after %d runs.\n", r.Runs)
 	}
-	if c := clue(r.Failure.Output); c != "" && r.Status != "good-fails" {
+	output := r.Failure.Output
+	if r.Status == "bad-passes" { // it only failed when it was recorded
+		output = recordedErr
+	}
+	if c := clue(output); c != "" && r.Status != "good-fails" {
 		p.f("\nA clue, not proven: %s\n", c)
 	}
 	p.untested(r.Untested)

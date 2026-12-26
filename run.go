@@ -134,6 +134,54 @@ func startCmd(c Context, build func(path string, args []string) *exec.Cmd, path 
 	return cmd, err
 }
 
+// copyErr returns a stderr for the command that keeps the end of what is
+// written, and a function to call once the command has finished. A separate
+// tee does the copying, so a program the command leaves running can go on
+// writing after whynot has exited.
+func copyErr(errTail *tail) (*os.File, func(), error) {
+	path, err := exec.LookPath("tee")
+	if err != nil {
+		if path, err = exec.LookPath("/usr/bin/tee"); err != nil {
+			return nil, nil, err
+		}
+	}
+	in, w, err := os.Pipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer in.Close()
+	r, copied, err := os.Pipe()
+	if err != nil {
+		w.Close()
+		return nil, nil, err
+	}
+	defer copied.Close()
+	tee := exec.Command(path, "-i", "/dev/fd/3")
+	tee.Stdin, tee.Stdout, tee.ExtraFiles = in, os.Stderr, []*os.File{copied}
+	tee.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // Ctrl-C must not stop it
+	// tee has to outlive the closing of whynot's end, so it must ignore SIGPIPE.
+	signal.Ignore(syscall.SIGPIPE)
+	err = tee.Start()
+	signal.Reset(syscall.SIGPIPE)
+	if err != nil {
+		w.Close()
+		r.Close()
+		return nil, nil, err
+	}
+	drained := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(errTail, r)
+		close(drained)
+	}()
+	return w, func() {
+		w.Close()
+		select {
+		case <-drained:
+		case <-time.After(time.Second): // something is still running
+		}
+	}, nil
+}
+
 // record runs the command normally, without changing what it sees, and
 // returns what happened.
 func record(s *Snapshot) {
@@ -145,14 +193,17 @@ func record(s *Snapshot) {
 		return
 	}
 	errTail := &tail{}
+	stderr, finish := os.Stderr, func() {}
+	// Copying stderr would stop it being a terminal, so only do it when it is not one.
+	if !s.Context.TTY[2] {
+		if w, f, err := copyErr(errTail); err == nil {
+			stderr, finish = w, f
+		}
+	}
 	build := func(p string, args []string) *exec.Cmd {
 		cmd := exec.Command(p)
 		cmd.Args = args
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-		// Copying stderr would stop it being a terminal, so only do it when it is not one.
-		if !s.Context.TTY[2] {
-			cmd.Stderr = io.MultiWriter(os.Stderr, errTail)
-		}
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, stderr
 		return cmd
 	}
 	sig := make(chan os.Signal, 4)
@@ -160,6 +211,7 @@ func record(s *Snapshot) {
 	defer signal.Stop(sig)
 	cmd, err := startCmd(s.Context, build, path)
 	if err != nil {
+		finish()
 		fmt.Fprintln(os.Stderr, err)
 		s.ExitCode, s.Stderr = startCode(err), err.Error()
 		return
@@ -179,6 +231,7 @@ func record(s *Snapshot) {
 	}()
 	s.ExitCode = exitCode(cmd.Wait())
 	close(done)
+	finish()
 	s.DurationMS = time.Since(start).Milliseconds()
 	s.Stderr = errTail.String()
 }
