@@ -5,6 +5,8 @@ a minor version may change how commands behave.
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-25
+
 ### Added
 - Install with Homebrew.
 - A manual page, and a guide for people working on whynot with AI agents.
