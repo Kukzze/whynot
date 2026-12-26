@@ -74,6 +74,9 @@ if [ "$code" = 0 ] || [ -n "$cancelled" ]; then
   exit "$code"
 fi
 
+# Workflow commands only work at the start of a line.
+if [ -n "$(tail -c 1 "$tmp/output" 2>/dev/null)" ]; then echo; fi
+
 # Downloads the release and checks it against that release's checksums.txt.
 download() {
   local os arch name url want got

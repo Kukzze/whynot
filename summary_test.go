@@ -35,6 +35,13 @@ func TestSummaryHidesSecrets(t *testing.T) {
 			t.Errorf("%s was printed\n%s", secret, out)
 		}
 	}
+	// A short secret inside a longer one must not leave the rest of it.
+	env := map[string]string{"API_KEY": "abcd"}
+	for _, l := range []string{"ghp_0123456789abcdefghijklmnopqrstuvwxyzAB", "x-0123456789abcdefghij", "Authorization: Bearer 0123456789xyz"} {
+		if got := strings.Join(outputTail("got "+l+" end\n", env), " "); strings.Contains(got, "0123") || strings.Contains(got, "efgh") {
+			t.Errorf("%q", got)
+		}
+	}
 	// The start of a key can be cut off.
 	if got := outputTail("MIIEowIBAAKCAQ\n-----END RSA PRIVATE KEY-----\ndone\n", nil); strings.Contains(strings.Join(got, " "), "MIIE") {
 		t.Errorf("%q", got)

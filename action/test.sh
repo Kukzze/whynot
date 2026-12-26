@@ -53,6 +53,9 @@ check "the command ran once" test "$(wc -l <count)" -eq 1
 check "the report has the exit code" in_summary "(exit 42)"
 check "the report says there is no clue" in_summary "found no clue"
 
+step 'printf "last words"; exit 5' WHYNOT_PATH= RUNNER_OS=Other
+check "a warning after half a line still works" grep -q '^::warning::' out
+
 step $'false\necho not-reached'
 check "bash -e stops at the first error" test "$code" = 1
 check "nothing after the error ran" test "$(grep -c not-reached out)" = 0

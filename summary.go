@@ -117,6 +117,7 @@ func summary(code int, output string, here Snapshot, there *Snapshot, setupBad b
 var (
 	ansi       = regexp.MustCompile("\x1b(\\[[0-?]*[ -/]*[@-~]|\\][^\x07\x1b]*(\x07|\x1b\\\\)?)")
 	assignment = regexp.MustCompile(`(?i)((password|passwd|secret|token|api_?key|access_?key)["']?\s*[=:]\s*)\S{6,}`)
+	authHeader = regexp.MustCompile(`(?i)(authorization["']?\s*[=:]\s*["']?)(bearer |basic |token )?\s*\S+`)
 	keyStart   = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY`)
 	keyEnd     = regexp.MustCompile(`-----END [A-Z ]*PRIVATE KEY`)
 )
@@ -125,18 +126,24 @@ const hiddenLine = "[a line that looks like it holds a secret is hidden]"
 
 // outputTail returns the last lines of the output, safe to show again.
 func outputTail(output string, env map[string]string) []string {
-	var secrets []string
+	var values []string
 	for k, v := range env {
 		if isSecret(k, v) {
 			for _, part := range strings.Split(v, "\n") {
 				if part = strings.TrimSpace(part); len(part) >= 4 {
-					secrets = append(secrets, part)
+					values = append(values, part)
 				}
 			}
 		}
 	}
 	// Longest first, so one secret inside another does not leave the rest.
-	sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
+	sort.Slice(values, func(i, j int) bool { return len(values[i]) > len(values[j]) })
+	// Hide the whole word around a secret. It can be part of a longer one that
+	// GitHub would mask, but only if all of it is there.
+	var secrets []*regexp.Regexp
+	for _, v := range values {
+		secrets = append(secrets, regexp.MustCompile(`\S*`+regexp.QuoteMeta(v)+`\S*`))
+	}
 
 	output = ansi.ReplaceAllString(output, "")
 	output = strings.ReplaceAll(strings.ReplaceAll(output, "\r\n", "\n"), "\r", "\n")
@@ -155,13 +162,15 @@ func outputTail(output string, env map[string]string) []string {
 		case inKey, strings.Contains(l, "::add-mask::"):
 			continue
 		}
-		for _, s := range secrets {
-			l = strings.ReplaceAll(l, s, "[hidden]")
-		}
+		// Look for known kinds of secret first, while the line is still whole.
 		if secretValue.MatchString(l) {
 			l = hiddenLine
 		}
+		for _, re := range secrets {
+			l = re.ReplaceAllLiteralString(l, "[hidden]")
+		}
 		l = assignment.ReplaceAllString(l, "${1}[hidden]")
+		l = authHeader.ReplaceAllString(l, "${1}${2}[hidden]")
 		if len(l) > longestLine {
 			l = "[a very long line is not shown]"
 		}
