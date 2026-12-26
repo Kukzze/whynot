@@ -1,0 +1,364 @@
+package main
+
+// The Markdown report that the GitHub Action adds to a failed job. It runs
+// nothing: it reads the command's output, and compares this setup with a saved
+// one. The output can hold anything, so it only ever goes inside a code block.
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+)
+
+const (
+	outputBytes = 64 * 1024 // how much of the end of the output is read
+	outputLines = 20
+	namesShown  = 20
+	// GitHub masks a secret only when all of it is there, so a line or value
+	// that is too long is left out, never cut short.
+	longestLine  = 1000
+	longestValue = 70
+)
+
+func cmdSummary(args []string) int {
+	fs := newFlags("summary")
+	setup := fs.String("setup", "", "")
+	code := fs.Int("exit", 1, "")
+	if err := fs.Parse(args); err != nil {
+		return fail("%v", err)
+	}
+	if fs.NArg() != 1 {
+		return fail("give the file that holds the command's output")
+	}
+	output, err := readEnd(fs.Arg(0), outputBytes)
+	if err != nil {
+		return fail("%v", err)
+	}
+	here, err := capture(nil, "")
+	if err != nil {
+		return fail("%v", err)
+	}
+	var there *Snapshot
+	setupBad := false
+	if *setup != "" {
+		if s, err := loadFile(*setup); err == nil {
+			there = &s
+		} else {
+			setupBad = true
+		}
+	}
+	fmt.Print(summary(*code, output, here, there, setupBad))
+	return 0
+}
+
+func readEnd(path string, limit int64) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	cut := st.Size() > limit
+	if cut {
+		if _, err := f.Seek(-limit, io.SeekEnd); err != nil {
+			return "", err
+		}
+	}
+	b, err := io.ReadAll(io.LimitReader(f, limit))
+	if err != nil {
+		return "", err
+	}
+	if cut { // the first line is half a line, which could be half a secret
+		_, b, _ = bytes.Cut(b, []byte("\n"))
+	}
+	return string(bytes.ToValidUTF8(b, []byte("?"))), nil
+}
+
+// summary writes the report. there is nil when no setup was saved.
+func summary(code int, output string, here Snapshot, there *Snapshot, setupBad bool) string {
+	lines := outputTail(output, here.Context.Env)
+	text := strings.Join(lines, "\n")
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "## whynot: the command failed (exit %d)\n\n", code)
+	if c := summaryClue(code, text, here.Context); c != "" {
+		fmt.Fprintf(&b, "**A clue, not proven:** %s\n\n", c)
+	} else {
+		b.WriteString("whynot found no clue in the output.\n\n")
+	}
+	if len(lines) > 0 {
+		b.WriteString("The end of the output:\n\n" + codeBlock(text) + "\n")
+	}
+	switch {
+	case setupBad:
+		b.WriteString("Could not read the setup file given in `setup`. Make one with `whynot env -o`.\n")
+	case there == nil:
+		b.WriteString("To see what differs here, run `whynot env -o works.json` where the command works, " +
+			"commit the file, and add `setup: works.json`.\n")
+	default:
+		b.WriteString("### Different from where it works\n\n")
+		if d := setupDiff(*there, here, text); d != "" {
+			b.WriteString("None of these is proven to be the cause.\n\n" + codeBlock(d))
+		} else {
+			b.WriteString("whynot found no differences in what it compares.\n")
+		}
+	}
+	return b.String() + "\n"
+}
+
+var (
+	ansi       = regexp.MustCompile("\x1b(\\[[0-?]*[ -/]*[@-~]|\\][^\x07\x1b]*(\x07|\x1b\\\\)?)")
+	assignment = regexp.MustCompile(`(?i)((password|passwd|secret|token|api_?key|access_?key)["']?\s*[=:]\s*)\S{6,}`)
+	keyStart   = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY`)
+	keyEnd     = regexp.MustCompile(`-----END [A-Z ]*PRIVATE KEY`)
+)
+
+const hiddenLine = "[a line that looks like it holds a secret is hidden]"
+
+// outputTail returns the last lines of the output, safe to show again.
+func outputTail(output string, env map[string]string) []string {
+	var secrets []string
+	for k, v := range env {
+		if isSecret(k, v) {
+			for _, part := range strings.Split(v, "\n") {
+				if part = strings.TrimSpace(part); len(part) >= 4 {
+					secrets = append(secrets, part)
+				}
+			}
+		}
+	}
+	// Longest first, so one secret inside another does not leave the rest.
+	sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
+
+	output = ansi.ReplaceAllString(output, "")
+	output = strings.ReplaceAll(strings.ReplaceAll(output, "\r\n", "\n"), "\r", "\n")
+	var out []string
+	inKey := false
+	for _, l := range strings.Split(output, "\n") {
+		switch {
+		case keyStart.MatchString(l):
+			inKey = !keyEnd.MatchString(l)
+			l = hiddenLine
+		case keyEnd.MatchString(l):
+			if !inKey { // the start was cut off, so hide everything before
+				out = nil
+			}
+			inKey, l = false, hiddenLine
+		case inKey, strings.Contains(l, "::add-mask::"):
+			continue
+		}
+		for _, s := range secrets {
+			l = strings.ReplaceAll(l, s, "[hidden]")
+		}
+		if secretValue.MatchString(l) {
+			l = hiddenLine
+		}
+		l = assignment.ReplaceAllString(l, "${1}[hidden]")
+		if len(l) > longestLine {
+			l = "[a very long line is not shown]"
+		}
+		if strings.TrimSpace(l) != "" {
+			out = append(out, clean(l, longestLine))
+		}
+	}
+	if len(out) > outputLines {
+		out = out[len(out)-outputLines:]
+	}
+	return out
+}
+
+// codeBlock fences text with more backticks than it contains, so it cannot
+// end the block early.
+func codeBlock(s string) string {
+	longest, run := 2, 0
+	for _, r := range s {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", longest+1)
+	return fence + "text\n" + strings.TrimRight(s, "\n") + "\n" + fence + "\n"
+}
+
+// summaryClue is like clue, but only names a program that really is missing.
+// The names it repeats from the output are limited to letters, digits and _.+-
+func summaryClue(code int, output string, c Context) string {
+	if bashOnly.MatchString(output) {
+		return "that error is what `sh` says about bash syntax. Try `#!/bin/bash` as the first line of the script."
+	}
+	for _, re := range notFound {
+		all := re.FindAllStringSubmatch(output, -1)
+		for i := len(all) - 1; i >= 0; i-- {
+			name, match := all[i][1], all[i][0]
+			sure := code == 127 || strings.Contains(match, "command not found") || strings.Contains(match, "executable file not found")
+			if _, err := lookPath(name, c.Env["PATH"], c.Cwd); !sure || err == nil {
+				continue
+			}
+			s := fmt.Sprintf("`%s` was not found. It may not be installed on this runner, or its folder is not in PATH.", name)
+			if a := setupAction[name]; a != "" {
+				s += fmt.Sprintf(" `%s` can install it.", a)
+			}
+			return s
+		}
+	}
+	return ""
+}
+
+// Variables that always differ between a person's computer and a runner.
+var expectedVars = regexp.MustCompile(`^(HOME|USER|LOGNAME|HOSTNAME|SHELL|PATH|CI|COLORTERM|LS_COLORS|LSCOLORS|(TERM|ITERM|SSH|XPC|__CF|LC_TERMINAL|GITHUB|RUNNER|WHYNOT)(_.*)?)$`)
+
+// setupDiff lists what differs between a saved setup and this one. Values are
+// only shown for variables that the output names.
+func setupDiff(there, here Snapshot, output string) string {
+	g, b := there.Context, here.Context
+	var rows strings.Builder
+	row := func(name, was, is, note string) {
+		if rows.Len() == 0 {
+			fmt.Fprintf(&rows, "%s %s %s\n", pad("", 20), pad("where it works", 28), "this run")
+		}
+		fmt.Fprintf(&rows, "%s %s %s%s\n", pad(clean(name, 40), 20), pad(clean(was, 70), 28), clean(is, 70), note)
+	}
+
+	names := map[string]bool{}
+	for k := range g.Env {
+		names[k] = true
+	}
+	for k := range b.Env {
+		names[k] = true
+	}
+	for _, k := range there.Redacted {
+		names[k] = true
+	}
+	sorted := make([]string, 0, len(names))
+	for k := range names {
+		sorted = append(sorted, k)
+	}
+	sort.Strings(sorted)
+
+	words := map[string]bool{}
+	for _, w := range regexp.MustCompile(`\w+`).FindAllString(output, -1) {
+		words[w] = true
+	}
+	var missing, empty, changed []string
+	for _, k := range sorted {
+		if k == "PATH" || k == "TZ" || noisyVars[k] {
+			continue
+		}
+		gv, inG := g.Env[k]
+		bv, inB := b.Env[k]
+		hidden := has(there.Redacted, k)
+		inG = inG || hidden
+		if (inG == inB && gv == bv && !hidden) || (hidden && bv != "") {
+			continue // the same, or a hidden value that cannot be compared
+		}
+		if len(k) >= 3 && words[k] {
+			f := Factor{Kind: "env", Name: k}
+			value := func(v string, ok bool) string {
+				if !ok {
+					return "not set"
+				}
+				if len(v) > longestValue && !isSecret(k, v) {
+					return "set (too long to show)"
+				}
+				return f.show(&v)
+			}
+			was := value(gv, inG)
+			if hidden {
+				was = "set (hidden)"
+			}
+			row(k, was, value(bv, inB), "   <- named in the output")
+			continue
+		}
+		switch {
+		case expectedVars.MatchString(k):
+		case inG && !inB:
+			missing = append(missing, k)
+		case inG && inB && bv == "":
+			empty = append(empty, k)
+		case inG && inB:
+			changed = append(changed, k)
+		}
+	}
+
+	if there.OS != here.OS || there.Arch != here.Arch {
+		row("machine", there.OS+"/"+there.Arch, here.OS+"/"+here.Arch, "")
+	}
+	if gz, bz := g.zone(), b.zone(); gz != "" && bz != "" && gz != bz {
+		row("time zone", gz, bz, "")
+	}
+	for _, k := range []string{"LANG", "LC_ALL"} {
+		if !words[k] && g.Env[k] != b.Env[k] {
+			row(k, orNotSet(g.Env, k), orNotSet(b.Env, k), "")
+		}
+	}
+	// The action reads the command's output through a pipe, as a runner does,
+	// so only the saved side can say anything about a terminal.
+	if g.TTY[0] {
+		row("terminal", "yes", "no", "")
+	}
+	if g.Umask != b.Umask {
+		row("umask", fmt.Sprintf("%03o", g.Umask), fmt.Sprintf("%03o", b.Umask), "")
+	}
+	if g.NoFile != b.NoFile {
+		limit := func(n uint64) string {
+			if n == 0 {
+				return "unlimited"
+			}
+			return fmt.Sprint(n)
+		}
+		row("open-file limit", limit(g.NoFile), limit(b.NoFile), "")
+	}
+
+	out := rows.String()
+	list := func(title string, l []string) {
+		l = slices.DeleteFunc(l, func(k string) bool { return k == "LANG" || k == "LC_ALL" })
+		if len(l) == 0 {
+			return
+		}
+		more := ""
+		if len(l) > namesShown {
+			more = fmt.Sprintf(" and %d more", len(l)-namesShown)
+			l = l[:namesShown]
+		}
+		if out != "" {
+			out += "\n"
+		}
+		out += title + ":\n  " + clean(strings.Join(l, ", "), 1000) + more + "\n"
+	}
+	list("Set where it works, but not here", missing)
+	list("Empty here, but not where it works", empty)
+	list("Set in both, with different values", changed)
+
+	// PATH folders from another computer rarely exist here, so only show a few.
+	var dirs []string
+	have := strings.Split(b.Env["PATH"], ":")
+	for _, d := range strings.Split(g.Env["PATH"], ":") {
+		if d != "" && !has(have, d) && !has(dirs, d) {
+			dirs = append(dirs, d)
+		}
+	}
+	list("PATH folders only where it works", dirs)
+	return out
+}
+
+func orNotSet(env map[string]string, k string) string {
+	v, ok := env[k]
+	switch {
+	case !ok:
+		return "not set"
+	case len(v) > longestValue:
+		return "set (too long to show)"
+	}
+	return clean(v, longestValue)
+}

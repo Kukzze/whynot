@@ -20,6 +20,8 @@ jobs:
           go-version: stable
       - name: Formatting
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - name: Shell scripts
+        run: shellcheck action/*.sh
       - name: Known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - name: Release config

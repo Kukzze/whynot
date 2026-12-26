@@ -1,0 +1,106 @@
+package main
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestSummaryOutputCannotEscape(t *testing.T) {
+	t.Parallel()
+	b := newBox(t)
+	b.write("log.txt", "```\n````\n</details><img src=x>\n::error::boom\n\x1b[31mred\x1b[0m\n::add-mask::zzz\n")
+	out, code := b.whynot(side{}, "summary", "--exit", "7", "log.txt")
+	if code != 0 || !strings.Contains(out, "(exit 7)") || !strings.Contains(out, "found no clue") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	// Everything from the output is between fences longer than any inside it.
+	want := "`````text\n```\n````\n</details><img src=x>\n::error::boom\nred\n`````\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("got\n%s", out)
+	}
+}
+
+func TestSummaryHidesSecrets(t *testing.T) {
+	t.Parallel()
+	b := newBox(t)
+	b.write("log.txt", "using hunter2hunter2 now\nurl https://me:pa55word@example.com/x\npassword=swordfish99\n"+
+		"-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----\nlast line\n")
+	out, code := b.whynot(side{env: []string{"API_TOKEN=hunter2hunter2"}}, "summary", "log.txt")
+	if code != 0 || !strings.Contains(out, "using [hidden] now") || !strings.Contains(out, "last line") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	for _, secret := range []string{"hunter2", "pa55word", "swordfish", "b3BlbnNz"} {
+		if strings.Contains(out, secret) {
+			t.Errorf("%s was printed\n%s", secret, out)
+		}
+	}
+	// The start of a key can be cut off.
+	if got := outputTail("MIIEowIBAAKCAQ\n-----END RSA PRIVATE KEY-----\ndone\n", nil); strings.Contains(strings.Join(got, " "), "MIIE") {
+		t.Errorf("%q", got)
+	}
+}
+
+// A secret cut in half would get past GitHub's masking.
+func TestSummaryNeverCutsValues(t *testing.T) {
+	long := strings.Repeat("s", 90)
+	got := outputTail("a "+strings.Repeat("x", 990)+" "+long+"\nshort "+long+"\n", nil)
+	if len(got) != 2 || strings.Contains(got[0], "sss") || got[1] != "short "+long {
+		t.Errorf("%q", got)
+	}
+	s := Snapshot{Context: Context{Env: map[string]string{"REGION": long}}}
+	if d := setupDiff(s, Snapshot{}, "REGION: unbound"); strings.Contains(d, "sss") || !strings.Contains(d, "too long") {
+		t.Error(d)
+	}
+}
+
+func TestSummaryClue(t *testing.T) {
+	c := Context{Env: map[string]string{"PATH": "/usr/bin:/bin"}, Cwd: "/"}
+	for _, tc := range []struct {
+		code         int
+		output, want string // want "" means no clue
+	}{
+		{127, "x.sh: line 2: nosuchtool: command not found", "`nosuchtool` was not found"},
+		{127, "sh: 1: nosuchtool: not found", "`nosuchtool`"},
+		{1, "sh: 1: [[: not found", "bash syntax"},
+		{127, "<img>nosuchtool: not found", "`nosuchtool`"}, // never more than a plain name
+		{1, "user 42: not found", ""},                       // not a missing program
+		{127, "ls: command not found", ""},                  // it is installed
+		{1, "something else went wrong", ""},
+	} {
+		got := summaryClue(tc.code, tc.output, c)
+		if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) || strings.Contains(got, "<") {
+			t.Errorf("%q: got %q, want %q", tc.output, got, tc.want)
+		}
+	}
+}
+
+func TestSummarySetup(t *testing.T) {
+	t.Parallel()
+	b := newBox(t)
+	laptop := side{env: []string{"APP_REGION=eu", "ONLY_THERE=1", "API_TOKEN=hunter2hunter2", "MODE=fast", "TZ=Asia/Dhaka"}}
+	if out, code := b.whynot(laptop, "env", "-o", "works.json"); code != 0 {
+		t.Fatal(out)
+	}
+	b.write("log.txt", "job.sh: line 2: APP_REGION: unbound variable\n")
+	out, code := b.whynot(side{env: []string{"MODE=slow", "TZ=UTC"}}, "summary", "--setup", "works.json", "log.txt")
+	if code != 0 {
+		t.Fatal(out)
+	}
+	for _, want := range []string{
+		"APP_REGION           eu                           not set   <- named in the output",
+		"Asia/Dhaka", "ONLY_THERE", "API_TOKEN", "MODE", "None of these is proven"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "hunter2") || strings.Contains(out, "fast") {
+		t.Errorf("shows a value it should not\n%s", out)
+	}
+
+	os.WriteFile(b.dir+"/bad.json", []byte("<script>"), 0o600)
+	out, code = b.whynot(side{}, "summary", "--setup", "bad.json", "log.txt")
+	if code != 0 || !strings.Contains(out, "Could not read the setup file") || strings.Contains(out, "<script>") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+}

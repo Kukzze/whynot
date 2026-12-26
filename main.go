@@ -35,6 +35,7 @@ It worked here and failed there. Record both, then ask:
 Just compare two setups, running nothing:
   whynot env -o ci.json            save this setup (folder, variables, and more)
   whynot diff ci.json              compare a saved setup with this shell
+  whynot summary log.txt           Markdown about a failure, for GitHub Actions
 
   whynot list                      show recordings
   whynot clean                     delete all recordings
@@ -98,6 +99,8 @@ func run(args []string) int {
 		return cmdEnv(rest)
 	case "diff":
 		return cmdDiff(rest)
+	case "summary":
+		return cmdSummary(rest)
 	case "list":
 		return cmdList(rest)
 	case "completion":
@@ -136,7 +139,7 @@ func wantsHelp(args []string) bool {
 	return false
 }
 
-var takesValue = map[string]bool{"o": true, "c": true, "timeout": true, "max-runs": true, "input": true}
+var takesValue = map[string]bool{"o": true, "c": true, "timeout": true, "max-runs": true, "input": true, "setup": true, "exit": true}
 
 const runOptions = `
   --yes            do not ask before running
@@ -194,6 +197,12 @@ are hidden. Handy at the top of a CI job. -o saves it for 'whynot diff'.`,
 whynot diff SAVED SAVED
 
 Compares a saved setup with this shell, or two with each other. Runs nothing.`,
+	"summary": `whynot summary [--setup SAVED] [--exit N] OUTPUT
+
+Writes a Markdown report about a command that just failed here, from a file
+with its output. Runs nothing. Anything it says about the cause is a clue,
+not proven. --setup compares this shell with one saved by 'whynot env -o'.
+The GitHub Action uses it.`,
 	"list": `whynot list [--json]
 
 Shows recordings, newest first.`,

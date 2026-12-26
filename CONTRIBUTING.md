@@ -42,11 +42,16 @@ says so, or labels it a clue.
 | `explain.go` | comparing setups and finding the smallest cause |
 | `places.go` | what cron, CI and ssh look like |
 | `notes.go`, `report.go`, `json.go` | explaining the answer |
+| `summary.go` | the report the GitHub Action writes |
+| `action.yml`, `action/` | the GitHub Action. Test it with `action/test.sh /path/to/whynot` |
 
 ## Releasing
 
-Update `CHANGELOG.md`, then push a tag such as `v0.2.0`. GitHub Actions tests,
-builds, signs and publishes it.
+Update `CHANGELOG.md` and the default `version` in `action.yml`, then push a tag
+such as `v0.3.0`. GitHub Actions tests, builds, signs and publishes it.
+
+When the release is out, move the tag people use the action with:
+`git tag -f v0 v0.3.0 && git push -f origin v0`.
 
 ## For maintainers
 

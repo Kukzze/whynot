@@ -81,6 +81,62 @@ will tell you so. To look for other problems too, give it the answer:
 **Shell code:** use `-c`, as in `whynot cron -c 'source .env && ./run'`. It runs
 with whatever `$SHELL` is set to.
 
+## In GitHub Actions
+
+Run a command through whynot:
+
+```yaml
+- uses: actions/checkout@v7
+- uses: thecodeworm/whynot@v0
+  with:
+    run: ./test.sh
+```
+
+If it passes, nothing changes. If it fails, the step fails with the same exit
+code, and the job's summary page shows the end of the output and a likely
+cause. With one failing run there is no proof, so it is labeled a clue.
+
+**The command runs once.** The action never uses `explain` or `cron`, so it is
+safe for a deploy.
+
+To also see what differs from your computer, save its setup where the command
+works, commit the file, and point the action at it:
+
+```
+whynot env -o works.json
+```
+
+```yaml
+- uses: thecodeworm/whynot@v0
+  with:
+    run: ./test.sh
+    setup: works.json
+```
+
+Read `works.json` before you commit it. Secrets are hidden by pattern, which
+can miss some, and it holds your user name, machine name and folders.
+
+| Input | |
+| --- | --- |
+| `run` | The command. It runs with `bash -e`, like a `run` step. |
+| `setup` | A file from `whynot env -o`. |
+| `working-directory` | The folder to run in. |
+| `version` | The whynot release to use. |
+| `whynot-path` | A whynot program you already have, so nothing is downloaded. |
+
+Good to know:
+
+- It works on Linux and macOS runners, x64 and arm64. Not on Windows.
+- whynot is downloaded only after a failure, and checked against the release's
+  `checksums.txt`. If that fails, you get no report, but the exit code is kept.
+- The version is fixed for each release of the action, so a new whynot cannot
+  change your job until you update.
+- Errors and normal output are merged into one stream.
+- `GITHUB_ENV` and `GITHUB_PATH` work. Step outputs written to `GITHUB_OUTPUT`
+  are not passed on.
+- The summary repeats the last lines of the output. Secrets that GitHub or
+  whynot recognize are hidden. Nothing is uploaded anywhere else.
+
 ## What usually breaks
 
 | In your terminal | There | You see |

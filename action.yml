@@ -1,0 +1,42 @@
+name: whynot failure report
+description: Runs a command once. If it fails, puts a likely cause on the job's summary page. The step keeps the command's exit code.
+author: thecodeworm
+branding:
+  icon: help-circle
+  color: blue
+
+inputs:
+  run:
+    description: The command to run, as in a run step. It runs exactly once, with bash -e.
+    required: true
+  setup:
+    description: A file made with 'whynot env -o' where the command works. The report then shows what differs.
+    required: false
+  working-directory:
+    description: Folder to run the command in.
+    required: false
+  version:
+    description: The whynot release that writes the report, such as v0.3.0.
+    required: false
+    default: v0.3.0
+  whynot-path:
+    description: Use this whynot program instead of downloading one. For testing, or runners that cannot reach GitHub.
+    required: false
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      # Inputs go through env, never into the script text.
+      env:
+        WHYNOT_RUN: ${{ inputs.run }}
+        WHYNOT_SETUP: ${{ inputs.setup }}
+        WHYNOT_WORKDIR: ${{ inputs.working-directory }}
+        WHYNOT_VERSION: ${{ inputs.version }}
+        WHYNOT_PATH: ${{ inputs.whynot-path }}
+      run: |
+        if [ "$RUNNER_OS" = Windows ]; then
+          echo "::error::The whynot action runs on Linux and macOS runners. It does not run on Windows."
+          exit 1
+        fi
+        exec bash "$GITHUB_ACTION_PATH/action/run.sh"
