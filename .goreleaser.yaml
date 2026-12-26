@@ -12,5 +12,10 @@ archives:
     name_template: "whynot-{{ .Os }}-{{ .Arch }}"
 checksum:
   name_template: checksums.txt
+  extra_files:
+    - glob: man/whynot.1
 changelog:
   use: github-native
+release:
+  extra_files:
+    - glob: man/whynot.1

@@ -1,0 +1,5 @@
+# The website, https://thecodeworm.github.io/whynot, is this README.
+title: whynot
+description: Find out why a command works in your terminal but fails in cron or CI
+theme: jekyll-theme-primer
+exclude: ["*.go", go.mod, go.sum, build.sh, man, dist, AGENTS.md, CLAUDE.md, demo/*.sh, demo/*.tape]

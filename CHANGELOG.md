@@ -7,6 +7,7 @@ a minor version may change how commands behave.
 
 ### Added
 - Install with Homebrew.
+- A manual page, and a guide for people working on whynot with AI agents.
 
 ### Fixed
 - zsh completion did nothing on the first Tab when installed as a file.

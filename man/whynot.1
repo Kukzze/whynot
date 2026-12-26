@@ -1,0 +1,158 @@
+.Dd December 26, 2026
+.Dt WHYNOT 1
+.Os
+.Sh NAME
+.Nm whynot
+.Nd find out why a command works here but not there
+.Sh SYNOPSIS
+.Nm
+.Cm cron | ci | ssh
+.Op Ar options
+.Fl - Ar command
+.Nm
+.Cm cron | ci | ssh
+.Op Ar options
+.Fl c Ar code
+.Nm
+.Cm record
+.Op Fl o Ar file
+.Fl - Ar command
+.Nm
+.Cm explain
+.Op Ar options
+.Op Ar passed failed
+.Nm
+.Cm env
+.Op Fl o Ar file
+.Nm
+.Cm diff
+.Ar saved
+.Op Ar saved
+.Nm
+.Cm list
+.Op Fl -json
+.Nm
+.Cm clean
+.Nm
+.Cm completion
+.Ar bash | zsh | fish
+.Nm
+.Cm help
+.Op Ar command
+.Nm
+.Cm version
+.Sh DESCRIPTION
+.Nm
+runs a command with different mixes of the differences between two places,
+until it finds the smallest set that makes it pass.
+.Pp
+.Cm cron , ci , ssh
+and
+.Cm explain
+run your command many times, often 10 to 40.
+They ask first.
+Do not use them on something that should happen once, like a deploy.
+.Bl -tag -width completion
+.It Cm cron
+Check a command against cron's setup: a short
+.Ev PATH ,
+.Pa /bin/sh ,
+your home folder, and no terminal.
+.It Cm ci
+Check it against a clean CI machine: UTC time, only basic programs, and the top
+folder of the Git checkout.
+.It Cm ssh
+Check it as ssh or su would run it, without
+.Pa .bashrc
+or
+.Pa .zshrc .
+Nothing connects anywhere.
+.It Cm record
+Run a command once, as normal, and remember how it was run.
+.It Cm explain
+Compare the last recorded pass and fail of the same command, or two recordings.
+.It Cm env
+Print this setup, with secrets hidden, or save it.
+.It Cm diff
+Compare a saved setup with this shell, or two with each other.
+Runs nothing.
+.It Cm list
+Show recordings, newest first.
+.It Cm clean
+Delete all recordings.
+.It Cm completion
+Print tab completion for a shell.
+.It Cm help
+Show help, or help for one command.
+.It Cm version
+Print the version.
+.El
+.Sh OPTIONS
+.Bl -tag -width "--max-runs n"
+.It Fl c Ar code
+Run shell code with
+.Ev SHELL
+instead of a command.
+.It Fl o Ar file
+Save to
+.Ar file .
+.It Fl -yes
+Do not ask before running.
+.It Fl -list
+Only list the differences.
+Runs nothing.
+.It Fl -json
+Print JSON.
+.It Fl -input Ar text
+Type this when the command asks a question.
+Can be given more than once.
+.It Fl -timeout Ar time
+Stop each run after this long, for example
+.Li 30s .
+.It Fl -max-runs Ar n
+Give up after this many runs.
+The default is 100.
+.El
+.Sh ENVIRONMENT
+.Bl -tag -width WHYNOT_DIR
+.It Ev WHYNOT_DIR
+Where to keep recordings, instead of
+.Pa ~/.whynot .
+.It Ev NO_COLOR
+Turn off color.
+.El
+.Sh FILES
+.Bl -tag -width "~/.whynot"
+.It Pa ~/.whynot
+Recordings, readable only by you.
+.El
+.Sh EXIT STATUS
+.Bl -tag -width 3n
+.It 0
+It works there, or
+.Cm explain
+found the cause.
+.It 1
+It fails there.
+.It 2
+Wrong usage, or you said no.
+.It 3
+No clear answer.
+.El
+.Pp
+.Cm record
+exits with the command's own code.
+.Sh EXAMPLES
+Will this work in cron?
+.Pp
+.Dl whynot cron -- ./backup.sh
+.Pp
+Find out why a cron job fails when the same command works here:
+.Pp
+.Dl whynot record -- /full/path/backup.sh
+.Dl whynot explain
+.Sh SEE ALSO
+.Xr env 1 ,
+.Xr crontab 5
+.Pp
+.Lk https://github.com/thecodeworm/whynot
