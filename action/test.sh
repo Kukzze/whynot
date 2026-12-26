@@ -79,8 +79,8 @@ check "working-directory is used" in_out sub
 check "the action's variables are not passed on" test "$(tail -n 1 out)" = 0
 
 start=$SECONDS
-step 'sleep 6 & echo started'
-check "a program left running does not hold up the step" test $((SECONDS - start)) -lt 5
+step 'sleep 30 & echo started'
+check "a program left running does not hold up the step" test $((SECONDS - start)) -lt 20
 
 step 'exit 3' GITHUB_STEP_SUMMARY=/no/such/folder/summary.md
 check "a summary that cannot be written keeps the exit code" test "$code" = 3

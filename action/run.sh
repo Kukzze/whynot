@@ -63,10 +63,10 @@ trap - INT TERM
 # Let the copy finish. A program the command left running can hold the pipe
 # open for as long as it likes, so do not wait for that.
 if [ -n "$copier" ]; then
-  tries=0
-  while kill -0 "$copier" 2>/dev/null && [ "$tries" -lt 40 ]; do
+  # Go by the clock: on a busy Mac, each sleep can take far longer than it says.
+  give_up=$((SECONDS + 3))
+  while kill -0 "$copier" 2>/dev/null && [ "$SECONDS" -lt "$give_up" ]; do
     sleep 0.05
-    tries=$((tries + 1))
   done
 fi
 
