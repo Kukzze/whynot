@@ -5,6 +5,8 @@ a minor version may change how commands behave.
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-26
+
 ### Added
 - A clue when an error names a path whose folder does not exist, or a link that
   leads nowhere.
@@ -21,6 +23,8 @@ a minor version may change how commands behave.
 - When sudo asks for a password, whynot no longer suggests giving it `--input`.
 - `whynot cron -c` now shows when cron would cut a command off at a `%`, and exits
   with 1. Before, it could say that the command works.
+- The fish shell's "Unknown command" error is recognized. Thanks to @hudakjakub,
+  the first outside contributor, in #23.
 
 ## 0.3.0 - 2026-12-25
 

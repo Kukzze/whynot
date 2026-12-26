@@ -160,6 +160,9 @@ whynot cron [options] -c 'SHELL CODE'
 
 Checks a command against cron's setup: a short PATH, /bin/sh, your home
 folder, and no terminal. Runs it many times, and asks first.
+
+With -c, give the code as it is in your crontab: cron cuts it off at a %,
+unless you write \%.
 ` + runOptions + placeExit,
 	"ci": `whynot ci [options] -- COMMAND
 whynot ci [options] -c 'SHELL CODE'

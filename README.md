@@ -167,7 +167,9 @@ shell, the time zone, whether there is a terminal, umask, and the open-file limi
 
 - **Find causes outside that list,** such as a missing file, the network, or
   different program versions on two machines. It says "Not explained" instead
-  of guessing.
+  of guessing. When the error itself says enough, it adds a clue, labeled as not
+  proven: missing folders and broken links, sudo passwords, options that differ
+  between Mac and Linux, and hidden characters or Windows line endings in a script.
 - **Fully compare two machines.** You can copy a recording over from CI
   (`record -o run.json`) and run `whynot explain good.json bad.json`, but
   settings that only make sense on the other machine are listed, not tested.
