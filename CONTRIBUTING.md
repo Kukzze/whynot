@@ -101,6 +101,7 @@ in a program to take an issue.
 | `main.go` | commands and options |
 | `snapshot.go` | recording a setup, hiding secrets, saving |
 | `run.go` | running a command in a recreated setup |
+| `run_unix.go`, `run_windows.go` | what `run.go` needs from the system: signals, sessions, limits and terminals |
 | `orphans_linux.go`, `orphans_other.go` | ending programs that a test run leaves behind |
 | `explain.go` | comparing setups and finding the smallest cause |
 | `places.go` | what cron, CI and ssh look like |
