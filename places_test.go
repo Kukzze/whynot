@@ -158,6 +158,7 @@ func TestTimeZoneWithoutTZ(t *testing.T) {
 }
 
 func TestEnvAndDiff(t *testing.T) {
+	needsUnix(t, "a PATH with colons")
 	t.Parallel()
 	b := newBox(t)
 	b.write("sub/x", "")

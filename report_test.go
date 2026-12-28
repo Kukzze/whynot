@@ -8,6 +8,7 @@ import (
 
 // What a person copies has to hold the same value.
 func TestShellValue(t *testing.T) {
+	needsUnix(t, "sh")
 	for _, v := range []string{"plain", "", "a b", "it's", "one\ntwo", "tab\tand \\n 50%\n'x'", "\n", "ends\n\n", "caf\xe9", "\x1b[31mred", "a\u202eb\u00a0", "日本\n語", "$(x) `y` $z\n!"} {
 		text, note := shellValue(v)
 		if !printable(text) {
@@ -168,6 +169,7 @@ func TestSameSetupIsTried(t *testing.T) {
 }
 
 func TestClueOnlyNamesPrograms(t *testing.T) {
+	needsUnix(t, "ls")
 	f := failing{code: 1, c: Context{Cwd: "/", Env: map[string]string{"PATH": "/usr/bin:/bin"}}}
 	for output, want := range map[string]string{
 		"user sam: not found":                     "",
@@ -187,6 +189,7 @@ func TestClueOnlyNamesPrograms(t *testing.T) {
 }
 
 func TestBashClue(t *testing.T) {
+	needsUnix(t, "sh")
 	b := newBox(t)
 	b.write("bash.sh", "#!/bin/bash\n")
 	b.write("env.sh", "#!/usr/bin/env bash\n")

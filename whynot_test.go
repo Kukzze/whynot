@@ -57,9 +57,25 @@ func (b box) write(name, body string) {
 	}
 }
 
+const onWindows = filepath.Separator == '\\'
+
+// needsUnix skips a test on Windows, which does not have what it needs.
+func needsUnix(t *testing.T, what string) {
+	t.Helper()
+	if onWindows {
+		t.Skip("needs " + what)
+	}
+}
+
 func (b box) whynot(s side, args ...string) (string, int) {
 	b.t.Helper()
 	cmd := exec.Command("/bin/sh", append([]string{"-c", s.setup + "\nexec \"$0\" \"$@\"", self}, args...)...)
+	if onWindows {
+		if s.setup != "" || s.tty || has([]string{"record", "cron", "ci", "ssh"}, args[0]) {
+			needsUnix(b.t, "a Unix shell or program to run")
+		}
+		cmd = exec.Command(self, args...)
+	}
 	cmd.Dir = filepath.Join(b.dir, s.cwd)
 	cmd.Env = []string{"WHYNOT_TEST_MAIN=1", "WHYNOT_DIR=" + b.dir + "/store", "HOME=" + b.dir}
 	hasPath := false
