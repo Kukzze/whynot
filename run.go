@@ -241,7 +241,7 @@ func replay(parent context.Context, c Context, timeout time.Duration, input []st
 	for k, v := range c.Env {
 		env = append(env, k+"="+v)
 	}
-	env = append(env, "PWD="+c.Cwd)
+	env = append(env, ownVars(c)...)
 
 	out := &tail{}
 	var master, slave *os.File
@@ -291,6 +291,10 @@ func replay(parent context.Context, c Context, timeout time.Duration, input []st
 	if err != nil {
 		return Result{Code: startCode(err), Output: err.Error()}
 	}
+	endGroup, err := runGroup(cmd)
+	if err != nil {
+		return Result{Code: 1, Problem: err.Error()}
+	}
 	if master != nil && c.TTY[0] && len(input) > 0 {
 		go func() { _, _ = io.WriteString(master, strings.Join(input, "\n")+"\n") }()
 	}
@@ -313,7 +317,7 @@ func replay(parent context.Context, c Context, timeout time.Duration, input []st
 	case <-parent.Done():
 		r.Problem = "stopped"
 	}
-	endGroup(cmd)
+	endGroup()
 	if r.TimedOut || r.Problem != "" {
 		err = <-waited
 	}

@@ -212,19 +212,16 @@ On a Mac, a program that a test run starts in its own session keeps running
 after it.
 .Pp
 On Windows,
-.Cm record , env , diff
+.Cm record , explain , env
 and
-.Cm explain Fl -list
-work.
-.Nm
-cannot run a command again there yet, so
-.Cm explain
-cannot find a cause, and
+.Cm diff
+work, and
 .Cm cron , ci
 and
 .Cm ssh
-do not work.
-Limits are not recorded.
+do not yet.
+A test run has no terminal there, so a difference in that is listed, not tested.
+Limits, file permissions, and the errors of cmd and PowerShell are not looked at.
 .Fl c
 runs code with cmd, unless
 .Ev SHELL

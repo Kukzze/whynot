@@ -17,12 +17,17 @@ import (
 	"github.com/creack/pty"
 )
 
+// hasTerminals says if a test run can have a terminal.
+const hasTerminals = true
+
 // separators are what a name has when it says which folder the program is in.
 const separators = "/"
 
 // splitPath splits PATH, or another list of folders. An empty part means the
 // current folder.
 func splitPath(s string) []string { return strings.Split(s, ":") }
+
+func joinPath(dirs []string) string { return strings.Join(dirs, ":") }
 
 // findProgram also returns the path a shell would run it by. A script sees that
 // one as $0, so "./job.sh" must not turn into a full path.
@@ -75,7 +80,13 @@ func scriptArgv(c Context) []string {
 // reference is how code names a variable.
 var reference = regexp.MustCompile(`"?\$(\w+|\{\w+\})"?`)
 
+// ownVars are the variables that a test run gets without being recorded.
+func ownVars(c Context) []string { return []string{"PWD=" + c.Cwd} }
+
 func start(cmd *exec.Cmd, _ Context) error { return cmd.Start() }
+
+// canRunCode says if a variable makes something run more code than the command.
+func canRunCode(name string) bool { return runsCode.MatchString(name) }
 
 // executable says if this account may run a file. Its permissions alone do not
 // tell: they can allow it for the owner only.
@@ -216,11 +227,13 @@ func ownSession(cmd *exec.Cmd, c Context) {
 	}
 }
 
-// endGroup ends what is left of a test run.
-func endGroup(cmd *exec.Cmd) {
-	// The command has its own process group, so this also ends what it left
-	// behind, except for programs that left the group, as setsid and daemons do.
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+// runGroup returns a function that ends what is left of a test run.
+func runGroup(cmd *exec.Cmd) (end func(), err error) {
+	return func() {
+		// The command has its own process group, so this also ends what it left
+		// behind, except for programs that left the group, as setsid and daemons do.
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}, nil
 }
 
 // setLimits changes whynot's own umask and open-file limit just long enough

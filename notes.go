@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -415,7 +416,7 @@ func missingProgram(output string, code int, c Context) string {
 
 // noShebang reports whether a program is a text script with no #! line.
 func noShebang(c Context) (string, bool) {
-	if c.Script != "" || len(c.Argv) == 0 {
+	if c.Script != "" || len(c.Argv) == 0 || runtime.GOOS == "windows" { // which does not read that line
 		return "", false
 	}
 	p, err := resolve(c)

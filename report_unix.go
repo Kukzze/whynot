@@ -14,5 +14,8 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
+// systemFix is for systems where the lines in fix do not work.
+func systemFix(Factor, string, string) string { return "" }
+
 // readsEscapes says if a terminal understands color codes.
 func readsEscapes(*os.File) bool { return true }

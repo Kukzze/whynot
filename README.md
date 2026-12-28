@@ -224,11 +224,12 @@ shell, the time zone, whether there is a terminal, umask, and the open-file limi
 - **End everything a test run starts, on a Mac.** A program that moves to its own
   session, as daemons do, keeps running after the test. On Linux whynot ends it, unless
   whynot was started by `exec` from a script with other programs in the background.
-- **Do everything on Windows.** `record`, `env`, `diff` and `explain --list` work there,
-  also for batch files. Install whynot with Go. It cannot run a command again there yet,
-  so `explain` cannot find a cause, and `cron`, `ci` and `ssh` do not work. Limits are
-  not recorded. `-c` runs code with `cmd`, unless `SHELL` names another shell. A folder
-  in `WHYNOT_DIR` is only as private as the one it is in.
+- **Do everything on Windows.** `record`, `explain`, `env` and `diff` work there, also
+  for batch files. Install whynot with Go. `cron`, `ci` and `ssh` do not work yet.
+  A test run has no terminal, so a difference in that is listed, not tested. Limits,
+  file permissions, and the errors of `cmd` and PowerShell are not looked at. `-c`
+  runs code with `cmd`, unless `SHELL` names another shell. A folder in `WHYNOT_DIR`
+  is only as private as the one it is in.
 
 ## In scripts
 

@@ -373,6 +373,7 @@ func TestDdmin(t *testing.T) {
 }
 
 func TestOtherMachine(t *testing.T) {
+	needsUnix(t, "folders without a drive")
 	good := Snapshot{Host: "mac", OS: "darwin", Context: Context{Argv: []string{"x"}, Cwd: "/", Env: map[string]string{"PATH": "/usr/bin", "TZ": "EST", "HOME": "/Users/a"}}}
 	bad := Snapshot{Host: "ci", OS: "linux", Context: Context{Argv: []string{"x"}, Cwd: "/no/such/dir", Env: map[string]string{"PATH": "/no/such/bin", "TZ": "UTC", "HOME": "/home/r"}}}
 	g, b, factors, untested, _ := compare(good, bad, "mac", nil, false)

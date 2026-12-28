@@ -80,8 +80,8 @@ func has(list []string, s string) bool {
 
 // missingPaths reports whether a value names a full path that is not on this machine.
 func missingPaths(v string) bool {
-	for _, p := range strings.Split(v, ":") {
-		if strings.HasPrefix(p, "/") {
+	for _, p := range splitPath(v) {
+		if filepath.IsAbs(p) {
 			if _, err := os.Stat(p); err != nil {
 				return true
 			}
@@ -160,7 +160,7 @@ func compare(good, bad Snapshot, host string, now map[string]string, raw bool) (
 			continue
 		}
 		if otherMachine {
-			identity := k == "HOME" || k == "USER" || k == "LOGNAME" || k == "HOSTNAME"
+			identity := k == "HOME" || k == "USER" || k == "LOGNAME" || k == "HOSTNAME" || (good.OS == "windows" && windowsAccount.MatchString(k))
 			if identity || (gv != nil && missingPaths(*gv)) || (bv != nil && missingPaths(*bv)) {
 				keep, set := gv, &b
 				if localIsBad {
@@ -205,6 +205,12 @@ func compare(good, bad Snapshot, host string, now map[string]string, raw bool) (
 	if g.command() != b.command() {
 		argv, script := g.Argv, g.Script
 		factors = append(factors, Factor{Kind: "command", Name: "command", Good: ptr(g.command()), Bad: ptr(b.command()), apply: func(c *Context) { c.Argv, c.Script = argv, script }})
+	}
+	if !raw && !hasTerminals {
+		if g.TTY != b.TTY {
+			untested = append(untested, fmt.Sprintf("terminal: %s vs %s (a test run has none on Windows yet)", ttyText(g.TTY), ttyText(b.TTY)))
+		}
+		g.TTY, b.TTY = [3]bool{}, [3]bool{}
 	}
 	if g.TTY != b.TTY {
 		v := g.TTY
@@ -285,6 +291,9 @@ func compare(good, bad Snapshot, host string, now map[string]string, raw bool) (
 	}
 	return
 }
+
+// Variables that name the account or the machine on Windows.
+var windowsAccount = regexp.MustCompile(`(?i)^(USERNAME|USERDOMAIN(_ROAMINGPROFILE)?|USERPROFILE|HOMEDRIVE|HOMEPATH|COMPUTERNAME|LOGONSERVER)$`)
 
 // sameNames gives each variable one name in two recordings from Windows, which
 // ignores case: PowerShell has SystemRoot where Git Bash has SYSTEMROOT.
@@ -486,8 +495,8 @@ func confirm(e *experiment, fixed, broken Context) bool {
 func narrowPath(e *experiment, bad Context, causes []Factor, i int) Factor {
 	f := causes[i]
 	badPath := searchPath(bad.Env)
-	have := strings.Split(badPath, ":")
-	good := strings.Split(*f.Good, ":")
+	have := splitPath(badPath)
+	good := splitPath(*f.Good)
 	var missing, extra []string
 	for _, d := range good { // "" is the current folder
 		if !has(have, d) && !has(missing, d) {
@@ -500,7 +509,7 @@ func narrowPath(e *experiment, bad Context, causes []Factor, i int) Factor {
 		}
 	}
 	set := func(n Factor, dirs []string) Factor {
-		v := strings.Join(dirs, ":")
+		v := joinPath(dirs)
 		n.apply = func(c *Context) { c.Env["PATH"] = v }
 		return n
 	}

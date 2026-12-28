@@ -184,7 +184,7 @@ func startupEnv(shell string, c Context) map[string]string {
 
 func cmdPlace(place string, args []string) int {
 	if runtime.GOOS == "windows" {
-		return fail("%s does not work on Windows yet. Use record where the command works and where it fails, and then explain --list", place)
+		return fail("%s does not work on Windows yet. Use record where the command works and where it fails, and then explain", place)
 	}
 	fs := newFlags(place)
 	var x explainFlags

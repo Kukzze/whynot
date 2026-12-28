@@ -264,7 +264,7 @@ func (p printer) cause(f Factor, lost string, place string, script bool) string 
 	case f.Name == "PATH" && f.Kind == "env" && len(f.Drop) > 0:
 		return "PATH also has " + folders(f.Drop) + " where it fails, so a different version of a program gets used"
 	case f.Kind == "env" && f.Name == "PATH" && f.Good != nil && f.Bad != nil:
-		g, b := strings.Split(*f.Good, ":"), strings.Split(*f.Bad, ":")
+		g, b := splitPath(*f.Good), splitPath(*f.Bad)
 		if sameFolders(g, b) {
 			return "PATH lists folders in a different order, so a different version of a program gets used"
 		}
@@ -299,6 +299,9 @@ func fix(f Factor, place string, fixed Context, lost string) string {
 	}
 	if f.Name == "PATH" && f.Kind == "env" {
 		value = fixed.Env["PATH"]
+	}
+	if s := systemFix(f, place, value); s != "" {
+		return s
 	}
 	switch f.Kind {
 	case "env":

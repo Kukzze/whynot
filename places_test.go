@@ -134,6 +134,7 @@ func TestPlaces(t *testing.T) {
 
 // Checked without running anything, because CI machines often have Node already.
 func TestSuggestsSetupAction(t *testing.T) {
+	needsUnix(t, "whynot ci")
 	f := Factor{Kind: "env", Name: "PATH", Good: ptr("/x/bin"), Add: []string{"/x/bin"}}
 	if got := fix(f, "clean-ci", Context{}, "node"); !strings.Contains(got, "actions/setup-node") {
 		t.Error(got)

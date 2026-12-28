@@ -166,7 +166,6 @@ func TestWindowsSkipsUnsupportedLimitsOnReplay(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows-specific replay behavior")
 	}
-	t.Skip("whynot cannot run a command again on Windows yet")
 	t.Parallel()
 	ctx := Context{
 		Argv:   []string{"cmd", "/c", "echo", "ok"},

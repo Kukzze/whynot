@@ -152,6 +152,7 @@ func TestStrangeRecordingsAreRefused(t *testing.T) {
 			}
 		}
 	}
+	needsUnix(t, "systemd")
 	if s := fix(Factor{Kind: "env", Name: "F", Good: ptr("%d")}, "systemd", Context{}, ""); !strings.Contains(s, "F=%%d") {
 		t.Error(s)
 	}

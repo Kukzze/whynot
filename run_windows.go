@@ -1,7 +1,7 @@
 package main
 
-// What run.go needs from Windows. What whynot cannot do here yet gives an error, so
-// that it never passes for an answer.
+// What run.go needs from Windows. A test run has no terminal here yet. There is
+// nothing to do for limits: Windows has no umask and no open-file limit.
 
 import (
 	"errors"
@@ -12,14 +12,21 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-var errNotYet = errors.New("whynot cannot run a command again on Windows yet")
+// hasTerminals says if a test run can have a terminal.
+const hasTerminals = false
 
 // separators are what a name has when it says which folder the program is in.
 const separators = `\/:`
+
+func openTerminal() (master, slave *os.File, err error) {
+	return nil, nil, errors.New("a test run has none on Windows yet")
+}
 
 // splitPath splits PATH, or another list of folders. A folder can be in quotes,
 // with a ; in its name. Empty parts mean nothing here.
@@ -39,6 +46,8 @@ func splitPath(s string) []string {
 	}
 	return parts
 }
+
+func joinPath(dirs []string) string { return strings.Join(dirs, ";") }
 
 // findProgram looks in PATH and not in the current folder first. cmd does look
 // there first, and PowerShell does not. whynot starts the program itself, and
@@ -157,6 +166,18 @@ func scriptArgv(c Context) []string {
 // reference is how code names a variable, in cmd, PowerShell and Git Bash.
 var reference = regexp.MustCompile(`(?i)"?(%\w+%|\$(env:)?\w+|\$\{(env:)?\w+\})"?`)
 
+// ownVars makes up for something that Go does: it adds SYSTEMROOT to every
+// environment without it, because many programs do not start then. That would
+// hide what is wrong with a run that lacks it. When it is there and empty, Go
+// leaves it alone. It is what record gives the command too, if whynot itself was
+// started without it.
+func ownVars(c Context) []string {
+	if _, ok := c.Env["SYSTEMROOT"]; ok {
+		return nil
+	}
+	return []string{"SYSTEMROOT="}
+}
+
 func start(cmd *exec.Cmd, c Context) error {
 	line, err := commandLine(cmd, c)
 	if err != nil {
@@ -207,6 +228,15 @@ func batchArg(a string) string {
 	return syscall.EscapeArg(a)
 }
 
+// More variables that decide which code runs, on Windows only.
+var runsCodeToo = regexp.MustCompile(`^(COMSPEC|PATHEXT|PSMODULEPATH|SYSTEMROOT|WINDIR|USERPROFILE|(LOCAL)?APPDATA|COR(ECLR)?_.*|DOTNET_STARTUP_HOOKS)$`)
+
+// canRunCode says if a variable makes something run more code than the command.
+func canRunCode(name string) bool {
+	name = strings.ToUpper(name)
+	return runsCode.MatchString(name) || runsCodeToo.MatchString(name)
+}
+
 // copyErr fails the way it does without tee. record then leaves the command's
 // errors alone, and saves no copy of them.
 func copyErr(*tail) (*os.File, func(), error) { return nil, nil, errors.New("there is no tee") }
@@ -224,20 +254,113 @@ func (*keyboard) sent() bool { return true }
 
 func (*keyboard) stop() {}
 
-func openTerminal() (master, slave *os.File, err error) { return nil, nil, errNotYet }
-
-// ownSession keeps a Ctrl-C for whynot away from a test run.
+// ownSession gives a test run a console of its own that nobody sees. So it can
+// ask nothing in the real one, and Ctrl-C is for whynot alone. The command does
+// not begin until runGroup has it.
 func ownSession(cmd *exec.Cmd, _ Context) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW | windows.CREATE_SUSPENDED}
 }
 
-// endGroup ends only the command itself. Ending what it started too probably
-// needs a job object.
-func endGroup(cmd *exec.Cmd) { _ = cmd.Process.Kill() }
+// runGroup puts a test run in a job object and lets it begin. What a program in
+// a job starts is in the job too, so the function that this returns ends all of
+// it. Only what another program starts for it stays outside, such as a service
+// or the Task Scheduler.
+func runGroup(cmd *exec.Cmd) (end func(), err error) {
+	job, err := newJob()
+	if err == nil {
+		if e := cmd.Process.WithHandle(func(h uintptr) {
+			err = windows.AssignProcessToJobObject(job, windows.Handle(h))
+		}); e != nil {
+			err = e
+		}
+	}
+	if err == nil {
+		err = begin(uint32(cmd.Process.Pid))
+	}
+	if err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		_ = windows.CloseHandle(job)
+		return nil, fmt.Errorf("whynot could not make sure that it can end the command: %w", err)
+	}
+	return func() {
+		left := members(job)
+		_ = windows.TerminateJobObject(job, 1)
+		// That does not wait for the end, and the next run could find a file or a
+		// port still in use.
+		until := time.Now().Add(2 * time.Second)
+		for _, h := range left {
+			_, _ = windows.WaitForSingleObject(h, uint32(max(0, time.Until(until).Milliseconds())))
+			_ = windows.CloseHandle(h)
+		}
+		_ = windows.CloseHandle(job)
+	}, nil
+}
 
-// setLimits has nothing to set: Windows has no umask and no open-file limit. It
-// fails for now, so that no test run starts until endGroup can end all of it.
-func setLimits(Context) (func(), error) { return nil, errNotYet }
+func newJob() (windows.Handle, error) {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return 0, err
+	}
+	// When whynot is ended itself, its handle is closed, and so is the job.
+	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	_, err = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
+	if err != nil {
+		_ = windows.CloseHandle(job)
+		return 0, err
+	}
+	return job, nil
+}
+
+// members opens the programs that are in a job, so that they can be waited for.
+func members(job windows.Handle) []windows.Handle {
+	var list struct { // JOBOBJECT_BASIC_PROCESS_ID_LIST
+		all, listed uint32
+		pids        [512]uintptr
+	}
+	_ = windows.QueryInformationJobObject(job, windows.JobObjectBasicProcessIdList, uintptr(unsafe.Pointer(&list)), uint32(unsafe.Sizeof(list)), nil)
+	var open []windows.Handle
+	for _, pid := range list.pids[:min(int(list.listed), len(list.pids))] {
+		if h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid)); err == nil {
+			open = append(open, h)
+		}
+	}
+	return open
+}
+
+// begin starts the threads of a program that was made with CREATE_SUSPENDED.
+// There is one, and Go does not keep its handle.
+func begin(pid uint32) error {
+	list, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPTHREAD, 0)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(list)
+	found := false
+	e := windows.ThreadEntry32{Size: uint32(unsafe.Sizeof(windows.ThreadEntry32{}))}
+	for err = windows.Thread32First(list, &e); err == nil; err = windows.Thread32Next(list, &e) {
+		if e.OwnerProcessID != pid {
+			continue
+		}
+		thread, err := windows.OpenThread(windows.THREAD_SUSPEND_RESUME, false, e.ThreadID)
+		if err != nil {
+			return err
+		}
+		_, err = windows.ResumeThread(thread)
+		_ = windows.CloseHandle(thread)
+		if err != nil {
+			return err
+		}
+		found = true
+	}
+	if !found {
+		return errors.New("it has no thread")
+	}
+	return nil
+}
+
+func setLimits(Context) (func(), error) { return func() {}, nil }
 
 // canOpen says yes only to 0, which stands for no limit.
 func canOpen(limit uint64) bool { return limit == 0 }

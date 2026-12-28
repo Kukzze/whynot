@@ -6,9 +6,8 @@ a minor version may change how commands behave.
 ## Unreleased
 
 ### Added
-- `record`, `env`, `diff` and `explain --list` work on Windows, also for batch files.
-  whynot cannot run a command again there yet, so `explain` cannot find a cause, and
-  `cron`, `ci` and `ssh` do not work (by @Kukzze).
+- `record`, `explain`, `env` and `diff` work on Windows, also for batch files. Test
+  runs have no terminal there, and `cron`, `ci` and `ssh` do not work yet (by @Kukzze).
 
 ## 0.7.0 - 2026-12-28
 
