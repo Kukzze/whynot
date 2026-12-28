@@ -7,6 +7,8 @@ import (
 	"syscall"
 )
 
+func environ() []string { return os.Environ() }
+
 // openToWrite opens a file that is already there. It refuses to open a link,
 // unless follow is set.
 func openToWrite(path string, follow bool) (*os.File, error) {

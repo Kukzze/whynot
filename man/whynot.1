@@ -210,3 +210,25 @@ Any other signal that was ignored gets its normal effect back.
 .Pp
 On a Mac, a program that a test run starts in its own session keeps running
 after it.
+.Pp
+On Windows,
+.Cm record , env , diff
+and
+.Cm explain Fl -list
+work.
+.Nm
+cannot run a command again there yet, so
+.Cm explain
+cannot find a cause, and
+.Cm cron , ci
+and
+.Cm ssh
+do not work.
+Limits are not recorded.
+.Fl c
+runs code with cmd, unless
+.Ev SHELL
+names another shell.
+A folder in
+.Ev WHYNOT_DIR
+is only as private as the one it is in.

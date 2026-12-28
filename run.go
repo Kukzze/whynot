@@ -50,59 +50,16 @@ func (t *tail) String() string {
 }
 
 // lookPath finds a program the way a shell in that context would.
-func lookPath(name, path, cwd string) (string, error) {
-	_, full, err := findProgram(name, path, cwd)
+func lookPath(name string, c Context) (string, error) {
+	_, full, err := findProgram(name, c)
 	return full, err
-}
-
-// findProgram also returns the path a shell would run it by. A script sees that
-// one as $0, so "./job.sh" must not turn into a full path.
-func findProgram(name, path, cwd string) (typed, full string, err error) {
-	abs := func(p string) string {
-		if filepath.IsAbs(p) {
-			return p
-		}
-		return filepath.Join(cwd, p)
-	}
-	if strings.Contains(name, "/") {
-		p := abs(name)
-		if _, err := os.Stat(p); err != nil {
-			return "", "", fmt.Errorf("%s: No such file or directory", name)
-		}
-		if !executable(p) {
-			return "", "", fmt.Errorf("%s: Permission denied", name)
-		}
-		return name, p, nil
-	}
-	denied := false
-	for _, d := range strings.Split(path, ":") {
-		if d == "" {
-			d = "."
-		}
-		typed := strings.TrimSuffix(d, "/") + "/" + name
-		p := abs(typed)
-		if executable(p) {
-			return typed, p, nil
-		}
-		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
-			denied = true
-		}
-	}
-	if denied {
-		return "", "", fmt.Errorf("%s: Permission denied", name)
-	}
-	return "", "", fmt.Errorf("%s: command not found", name)
 }
 
 func (c Context) argv() []string {
 	if c.Script == "" {
 		return c.Argv
 	}
-	sh := c.Env["SHELL"]
-	if sh == "" {
-		sh = "/bin/sh"
-	}
-	return []string{sh, "-c", c.Script}
+	return scriptArgv(c)
 }
 
 // resolve returns the full path of the program a command runs.
@@ -115,7 +72,7 @@ func program(c Context) (typed, full string, err error) {
 	if !c.hasCommand() {
 		return "", "", errors.New("there is no command")
 	}
-	return findProgram(c.argv()[0], searchPath(c.Env), c.Cwd)
+	return findProgram(c.argv()[0], c)
 }
 
 func startCode(err error) int {
@@ -176,7 +133,7 @@ func isBinary(path string) bool {
 func startCmd(c Context, build func(path string, args []string) *exec.Cmd, path string) (*exec.Cmd, error) {
 	args := c.argv()
 	cmd := build(path, args)
-	err := cmd.Start()
+	err := start(cmd, c)
 	if errors.Is(err, syscall.ENOEXEC) {
 		if full, err := resolve(c); err == nil && isBinary(full) {
 			return cmd, fmt.Errorf("%s: %w", args[0], errBinary)

@@ -9,6 +9,9 @@ a minor version may change how commands behave.
 - `whynot` now records, compares, and tests stack (`-s`), address-space (`-v`),
   file-size (`-f`), process (`-u`), and core-file (`-c`) resource limits
   (by @vimalsamdramathanvs).
+- `record`, `env`, `diff` and `explain --list` work on Windows, also for batch files.
+  whynot cannot run a command again there yet, so `explain` cannot find a cause, and
+  `cron`, `ci` and `ssh` do not work (by @Kukzze).
 
 ### Changed
 - `whynot explain` says which recording is missing or shows the latest pass and

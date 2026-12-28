@@ -1,11 +1,49 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
 
+// Windows ignores the case of a name, and has no umask and no open-file limit.
+func TestRecordingsFromWindows(t *testing.T) {
+	from := func(system string, env map[string]string) Snapshot {
+		s := Snapshot{OS: system, Context: Context{Argv: []string{"x"}, Env: env, Umask: 0o022}}
+		if system == "linux" {
+			s.Context.Umask, s.Context.NoFile = 0o077, 1024
+		}
+		return s
+	}
+	for _, c := range []struct{ good, bad, want string }{
+		{"windows", "windows", "MODE"},
+		{"linux", "linux", "MODE Mode SYSTEMROOT SystemRoot"},
+		{"windows", "linux", "MODE Mode SYSTEMROOT SystemRoot"},
+		{"linux", "windows", "MODE Mode SYSTEMROOT SystemRoot"},
+	} {
+		good := from(c.good, map[string]string{"SYSTEMROOT": "x", "MODE": "a"})
+		bad := from(c.bad, map[string]string{"SystemRoot": "x", "Mode": "b"})
+		var names []string
+		_, _, factors, _, _ := compare(good, bad, "", nil, true)
+		for _, f := range factors {
+			names = append(names, f.Name)
+		}
+		if got := strings.Join(names, " "); got != c.want {
+			t.Errorf("%s and %s: got %q, want %q", c.good, c.bad, got, c.want)
+		}
+	}
+
+	b := newBox(t)
+	host, _ := os.Hostname()
+	b.write("good.json", `{"version":1,"host":"`+host+`","os":"linux","context":{"argv":["x"],"cwd":"/","env":{}}}`)
+	b.write("bad.json", `{"version":1,"host":"`+host+`","os":"windows","exit_code":1,"context":{"argv":["x"],"cwd":"/","env":{}}}`)
+	if out, code := b.whynot(side{}, "explain", "--yes", "good.json", "bad.json"); code != 2 || !strings.Contains(out, "one recording is from Windows and the other is not") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+}
+
 func TestLostProgram(t *testing.T) {
+	needsUnix(t, "programs without an extension")
 	b := newBox(t)
 	b.write("fake_dump", "#!/bin/sh\nexit 0\n")
 	fixed := Context{Env: map[string]string{"PATH": b.dir}}

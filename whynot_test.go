@@ -16,13 +16,18 @@ import (
 
 var self string
 
+// built is the folder of a program that tests build and share. See windows_test.go.
+var built string
+
 // The test binary doubles as whynot itself, so tests use the real program.
 func TestMain(m *testing.M) {
 	self, _ = os.Executable()
 	if os.Getenv("WHYNOT_TEST_MAIN") == "1" {
 		os.Exit(run(os.Args[1:]))
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	os.RemoveAll(built)
+	os.Exit(code)
 }
 
 type side struct {
@@ -386,6 +391,7 @@ func TestPrintedValuesAreSafe(t *testing.T) {
 	if s := clean("a\033[31mb\x07", 50); strings.ContainsAny(s, "\033\x07") {
 		t.Errorf("%q", s)
 	}
+	needsUnix(t, "quotes for a Unix shell")
 	if s := shellQuote("a'b c"); s != `'a'\''b c'` {
 		t.Error(s)
 	}

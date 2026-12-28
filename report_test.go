@@ -52,6 +52,7 @@ func TestCrontabValue(t *testing.T) {
 }
 
 func TestFixesForUnusualValues(t *testing.T) {
+	needsUnix(t, "lines for a Unix shell")
 	long := strings.Repeat("x", 3000)
 	for _, c := range []struct {
 		name, value, place, want string

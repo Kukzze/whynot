@@ -405,7 +405,7 @@ func missingProgram(output string, code int, c Context) string {
 		for i := len(all) - 1; i >= 0; i-- {
 			name, match := all[i][1], all[i][0]
 			sure := code == 127 || strings.Contains(match, "command not found") || strings.Contains(match, "Unknown command") || strings.Contains(match, "executable file not found")
-			if _, err := lookPath(name, searchPath(c.Env), c.Cwd); sure && err != nil {
+			if _, err := lookPath(name, c); sure && err != nil {
 				return name
 			}
 		}

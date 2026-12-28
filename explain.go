@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -94,6 +95,7 @@ func missingPaths(v string) bool {
 //
 // With raw set, nothing is replaced, for showing differences without running.
 func compare(good, bad Snapshot, host string, now map[string]string, raw bool) (g, b Context, factors []Factor, untested, unchecked []string) {
+	good, bad, now = sameNames(good, bad, now)
 	g, b = good.Context.clone(), bad.Context.clone()
 	otherMachine := !raw && (good.Host != bad.Host || good.OS != bad.OS)
 	localIsBad := otherMachine && bad.Host == host
@@ -208,6 +210,11 @@ func compare(good, bad Snapshot, host string, now map[string]string, raw bool) (
 		v := g.TTY
 		factors = append(factors, Factor{Kind: "tty", Name: "terminal", Good: ptr(ttyText(g.TTY)), Bad: ptr(ttyText(b.TTY)), apply: func(c *Context) { c.TTY = v }})
 	}
+	if good.OS == "windows" { // which has no umask and no open-file limit
+		g.Umask, g.NoFile = b.Umask, b.NoFile
+	} else if bad.OS == "windows" {
+		b.Umask, b.NoFile = g.Umask, g.NoFile
+	}
 	if g.Umask != b.Umask {
 		v := g.Umask
 		factors = append(factors, Factor{Kind: "umask", Name: "umask", Good: ptr(fmt.Sprintf("%03o", g.Umask)), Bad: ptr(fmt.Sprintf("%03o", b.Umask)), apply: func(c *Context) { c.Umask = v }})
@@ -277,6 +284,38 @@ func compare(good, bad Snapshot, host string, now map[string]string, raw bool) (
 		untested = append(untested, fmt.Sprintf("program: %s vs %s", good.Program, bad.Program))
 	}
 	return
+}
+
+// sameNames gives each variable one name in two recordings from Windows, which
+// ignores case: PowerShell has SystemRoot where Git Bash has SYSTEMROOT.
+func sameNames(good, bad Snapshot, now map[string]string) (Snapshot, Snapshot, map[string]string) {
+	if good.OS != "windows" || bad.OS != "windows" {
+		return good, bad, now
+	}
+	first := map[string]string{}
+	name := func(k string) string {
+		if _, ok := first[strings.ToUpper(k)]; !ok {
+			first[strings.ToUpper(k)] = k
+		}
+		return first[strings.ToUpper(k)]
+	}
+	vars := func(env map[string]string) map[string]string {
+		out := make(map[string]string, len(env))
+		for _, k := range slices.Sorted(maps.Keys(env)) {
+			out[name(k)] = env[k]
+		}
+		return out
+	}
+	names := func(list []string) []string {
+		out := make([]string, len(list))
+		for i, k := range list {
+			out[i] = name(k)
+		}
+		return out
+	}
+	good.Context.Env, good.Redacted = vars(good.Context.Env), names(good.Redacted)
+	bad.Context.Env, bad.Redacted = vars(bad.Context.Env), names(bad.Redacted)
+	return good, bad, vars(now)
 }
 
 // ddmin shrinks a set that passes to a smaller one that still passes and that
@@ -517,7 +556,7 @@ var notFound = []*regexp.Regexp{
 func lostProgram(output string, fixed Context) string {
 	for _, re := range notFound {
 		for _, m := range re.FindAllStringSubmatch(output, -1) {
-			if _, err := lookPath(m[1], searchPath(fixed.Env), fixed.Cwd); err == nil {
+			if _, err := lookPath(m[1], fixed); err == nil {
 				return m[1]
 			}
 		}

@@ -12,8 +12,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"golang.org/x/term"
 )
 
 type printer struct {
@@ -22,7 +20,7 @@ type printer struct {
 }
 
 func newPrinter(f *os.File) printer {
-	return printer{f, term.IsTerminal(int(f.Fd())) && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"}
+	return printer{f, isTerminal(f) && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb" && readsEscapes(f)}
 }
 
 func (p printer) style(code, s string) string {
@@ -57,13 +55,6 @@ func clean(s string, limit int) string {
 var shellName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 var plainWord = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
-
-func shellQuote(s string) string {
-	if plainWord.MatchString(s) {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
 
 // longestCopy is how much of a value goes in a line to copy. One that is cut
 // short would be wrong without looking wrong.
@@ -150,6 +141,10 @@ func (p printer) setup(s Snapshot) {
 		}
 	}
 	for _, r := range rows {
+		// Windows has nothing to say for some of these.
+		if s.OS == "windows" && (r[1] == "" || has([]string{"user", "umask", "open files"}, r[0])) {
+			continue
+		}
 		p.f("%-14s %s\n", r[0], clean(r[1], 400))
 	}
 	p.f("\n")
@@ -182,7 +177,7 @@ func (p printer) list(heads [2]string, factors []Factor, untested, unchecked []s
 	p.f("%s %s %s\n", pad("", 24), p.bold(pad(heads[0], 34)), p.bold(heads[1]))
 	for _, f := range factors {
 		if f.Name == "PATH" && f.Good != nil && f.Bad != nil {
-			g, b := strings.Split(*f.Good, ":"), strings.Split(*f.Bad, ":")
+			g, b := splitPath(*f.Good), splitPath(*f.Bad)
 			p.f("%s %s %s\n", pad("PATH", 24), pad(fmt.Sprintf("%d folders", len(g)), 34), fmt.Sprintf("%d folders", len(b)))
 			p.only(heads[0], g, b)
 			p.only(heads[1], b, g)

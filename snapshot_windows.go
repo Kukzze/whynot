@@ -8,9 +8,36 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 
 	"golang.org/x/sys/windows"
 )
+
+// environ is the environment with one name for each variable. Windows ignores
+// case, so Path and PATH are the same one.
+func environ() []string { return oneName(os.Environ()) }
+
+// Names that whynot looks for itself. Windows writes Path and ComSpec.
+var wanted = []string{"PATH", "PATHEXT", "COMSPEC", "SYSTEMROOT", "SHELL", "HOME", "TZ", "CI"}
+
+func oneName(env []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, kv := range slices.Backward(env) { // the last one counts when Go starts a program
+		k, v, _ := strings.Cut(kv, "=")
+		up := strings.ToUpper(k)
+		if seen[up] {
+			continue
+		}
+		seen[up] = true
+		if has(wanted, up) || strings.HasPrefix(up, "WHYNOT_") {
+			k = up
+		}
+		out = append(out, k+"="+v)
+	}
+	return out
+}
 
 // openToWrite never follows a link, whatever the caller asks. Linux refuses to
 // follow one that somebody planted in a shared folder, and Windows has no such

@@ -135,7 +135,7 @@ func plainName(k string) bool {
 
 func currentEnv() map[string]string {
 	env := map[string]string{}
-	for _, kv := range os.Environ() {
+	for _, kv := range environ() {
 		k, v, ok := strings.Cut(kv, "=")
 		if !ok || !plainName(k) || noisyVars[k] || strings.HasPrefix(k, "WHYNOT_") {
 			continue
@@ -149,6 +149,9 @@ func currentEnv() map[string]string {
 // open-file limit at startup and only children see the original.
 func probeLimits() (umask int, nofile uint64) {
 	umask = 0o022
+	if runtime.GOOS == "windows" { // which has neither
+		return
+	}
 	cmd := exec.Command("/bin/sh", "-c", "umask; ulimit -Sn")
 	cmd.Dir = "/"
 	out, err := cmd.Output()
@@ -190,7 +193,7 @@ func capture(argv []string, script string) (Snapshot, error) {
 		Time:    now,
 		Context: Context{
 			Argv: argv, Script: script, Cwd: cwd, Env: env, Umask: umask, NoFile: nofile, Limits: limits,
-			TTY:  [3]bool{term.IsTerminal(0), term.IsTerminal(1), term.IsTerminal(2)},
+			TTY:  [3]bool{isTerminal(os.Stdin), isTerminal(os.Stdout), isTerminal(os.Stderr)},
 			Zone: systemZone(),
 		},
 		Place: detectPlace(env), Host: host, OS: runtime.GOOS, Arch: runtime.GOARCH,
@@ -202,6 +205,9 @@ func capture(argv []string, script string) (Snapshot, error) {
 	return s, nil
 }
 
+// isTerminal asks by handle, because only Unix numbers these files 0, 1 and 2.
+func isTerminal(f *os.File) bool { return term.IsTerminal(int(f.Fd())) }
+
 func detectPlace(env map[string]string) string {
 	switch {
 	case env["GITHUB_ACTIONS"] == "true":
@@ -210,11 +216,11 @@ func detectPlace(env map[string]string) string {
 		return "ci"
 	case hasParent("cron", "crond"):
 		return "cron"
-	case !term.IsTerminal(0) && (env["SSH_CONNECTION"] != "" || hasParent("su", "sudo", "runuser")):
+	case !isTerminal(os.Stdin) && (env["SSH_CONNECTION"] != "" || hasParent("su", "sudo", "runuser")):
 		return "ssh"
-	case env["INVOCATION_ID"] != "" && !term.IsTerminal(0):
+	case env["INVOCATION_ID"] != "" && !isTerminal(os.Stdin):
 		return "systemd"
-	case term.IsTerminal(0):
+	case isTerminal(os.Stdin):
 		return "terminal"
 	}
 	return "other"
@@ -237,6 +243,9 @@ func hasParent(names ...string) bool {
 }
 
 func process(pid int) (parent int, name string, ok bool) {
+	if runtime.GOOS == "windows" { // neither cron nor su can have started this
+		return 0, "", false
+	}
 	// Small Linux systems have no ps, or one without -p, so read /proc there.
 	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
 		s := string(b)
@@ -265,6 +274,9 @@ func process(pid int) (parent int, name string, ok bool) {
 // systemZone reads the machine's time zone. Most people never set TZ, so
 // comparing that variable alone would miss a laptop vs. a UTC server.
 func systemZone() string {
+	if runtime.GOOS == "windows" { // it has names of its own, which nothing takes as TZ
+		return ""
+	}
 	if p, err := filepath.EvalSymlinks("/etc/localtime"); err == nil {
 		if _, z, ok := strings.Cut(p, "zoneinfo/"); ok {
 			return plainZone(z)

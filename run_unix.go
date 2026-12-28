@@ -8,12 +8,74 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/creack/pty"
 )
+
+// separators are what a name has when it says which folder the program is in.
+const separators = "/"
+
+// splitPath splits PATH, or another list of folders. An empty part means the
+// current folder.
+func splitPath(s string) []string { return strings.Split(s, ":") }
+
+// findProgram also returns the path a shell would run it by. A script sees that
+// one as $0, so "./job.sh" must not turn into a full path.
+func findProgram(name string, c Context) (typed, full string, err error) {
+	abs := func(p string) string {
+		if filepath.IsAbs(p) {
+			return p
+		}
+		return filepath.Join(c.Cwd, p)
+	}
+	if strings.Contains(name, separators) {
+		p := abs(name)
+		if _, err := os.Stat(p); err != nil {
+			return "", "", fmt.Errorf("%s: No such file or directory", name)
+		}
+		if !executable(p) {
+			return "", "", fmt.Errorf("%s: Permission denied", name)
+		}
+		return name, p, nil
+	}
+	denied := false
+	for _, d := range splitPath(searchPath(c.Env)) {
+		if d == "" {
+			d = "."
+		}
+		typed := strings.TrimSuffix(d, "/") + "/" + name
+		p := abs(typed)
+		if executable(p) {
+			return typed, p, nil
+		}
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+			denied = true
+		}
+	}
+	if denied {
+		return "", "", fmt.Errorf("%s: Permission denied", name)
+	}
+	return "", "", fmt.Errorf("%s: command not found", name)
+}
+
+// scriptArgv is how the code given with -c is run.
+func scriptArgv(c Context) []string {
+	sh := c.Env["SHELL"]
+	if sh == "" {
+		sh = "/bin/sh"
+	}
+	return []string{sh, "-c", c.Script}
+}
+
+// reference is how code names a variable.
+var reference = regexp.MustCompile(`"?\$(\w+|\{\w+\})"?`)
+
+func start(cmd *exec.Cmd, _ Context) error { return cmd.Start() }
 
 // executable says if this account may run a file. Its permissions alone do not
 // tell: they can allow it for the owner only.

@@ -285,8 +285,6 @@ func cmdRecord(args []string) int {
 	return code
 }
 
-var reference = regexp.MustCompile(`"?\$(\w+|\{\w+\})"?`)
-
 type explainFlags struct {
 	yes, list bool
 	json      bool
@@ -453,6 +451,9 @@ func investigate(good, bad Snapshot, x explainFlags) int {
 	}
 	if good.Host != host && bad.Host != host {
 		return fail("both recordings are from other machines, so this one cannot test them.\nRun explain on one of those machines, or use --list to see the differences")
+	}
+	if (good.OS == "windows") != (bad.OS == "windows") {
+		return fail("one recording is from Windows and the other is not, so no machine can test both. Use --list to see the differences")
 	}
 	if x.timeout == 0 {
 		x.timeout = max(10*time.Second, 3*time.Duration(max(good.DurationMS, bad.DurationMS))*time.Millisecond)

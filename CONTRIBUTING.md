@@ -32,7 +32,7 @@ This does not apply to maintainers and Dependabot.
 ## Set up
 
 You need Git, and either Docker or [Go](https://go.dev/dl/) 1.26 or newer. On
-Windows, use WSL, because whynot does not run on Windows.
+Windows, the tests that need a Unix shell are skipped. WSL runs those.
 
 Fork the repository on GitHub, then:
 
@@ -58,9 +58,9 @@ go test ./...
 shellcheck action/*.sh     # only if you changed a shell script there
 ```
 
-GitHub runs the same checks on your pull request, on Linux and macOS. It also
-runs `GOOS=windows go vet ./...`, because whynot has to compile there. A maintainer
-may have to approve the first run.
+GitHub runs the same checks on your pull request, on Linux and macOS, and the tests
+on Windows too. `GOOS=windows go vet ./...` shows if a change still compiles there.
+A maintainer may have to approve the first run.
 
 - Every fix needs a test that fails without it. Most are a few lines in the
   table in `places_test.go`: a script, the setup it runs in, and the answer.
@@ -101,14 +101,15 @@ in a program to take an issue.
 | --- | --- |
 | `main.go` | commands and options |
 | `snapshot.go` | recording a setup, hiding secrets, saving |
-| `snapshot_unix.go`, `snapshot_windows.go` | what `snapshot.go` needs from the system: owners and links |
+| `snapshot_unix.go`, `snapshot_windows.go` | what `snapshot.go` needs from the system: variables, owners and links |
 | `run.go` | running a command in a recreated setup |
-| `run_unix.go`, `run_windows.go` | what `run.go` needs from the system: signals, sessions, limits and terminals |
+| `run_unix.go`, `run_windows.go` | what `run.go` needs from the system: finding and ending programs, signals, limits and terminals |
 | `orphans_linux.go`, `orphans_other.go` | ending programs that a test run leaves behind |
 | `explain.go` | comparing setups and finding the smallest cause |
 | `places.go` | what cron, CI and ssh look like |
 | `system.go` | which cron and login setup this system has |
 | `notes.go`, `report.go`, `json.go` | explaining the answer |
+| `report_unix.go`, `report_windows.go` | lines to copy into a shell of the system |
 | `missing.go` | missing folders and broken links |
 | `sudo.go` | sudo and root errors |
 | `options.go` | options that differ between machines |
