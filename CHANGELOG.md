@@ -8,6 +8,8 @@ a minor version may change how commands behave.
 ### Changed
 - whynot runs your command fewer times when two or more differences cause a failure
   together. It no longer tests the same mix of differences twice.
+- `whynot explain` says which recording is missing or shows the latest pass and
+  fail if the commands differ.
 
 ### Fixed
 - `whynot` names the missing program when `timeout` or `nohup` reports that it
