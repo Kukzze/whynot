@@ -249,20 +249,40 @@ func compare(good, bad Snapshot, host string, now map[string]string, raw bool) (
 
 // ddmin shrinks a set that passes to a smaller one that still passes and that
 // stops passing if any single item is removed (delta debugging, Zeller).
-func ddmin[T any](set []T, passes func([]T) bool) []T {
+//
+// It never tries a set twice: it remembers the ones that failed, and one that
+// passes becomes the set to shrink. That memory lasts for one search, so every
+// run in confirm is real.
+func ddmin[T any](items []T, passes func([]T) bool) []T {
+	set := make([]int, len(items)) // positions, because two items can look alike
+	for i := range set {
+		set[i] = i
+	}
+	pick := func(at []int) (picked []T) {
+		for _, i := range at {
+			picked = append(picked, items[i])
+		}
+		return
+	}
+	failed := map[string]bool{}
+	try := func(at []int) bool {
+		key := fmt.Sprint(at)
+		failed[key] = failed[key] || !passes(pick(at))
+		return !failed[key]
+	}
 	n := 2
 	for len(set) >= 2 {
 		size := (len(set) + n - 1) / n
 		shrunk := false
 		for i := 0; i < len(set) && !shrunk; i += size {
-			part := append([]T(nil), set[i:min(i+size, len(set))]...)
-			if len(part) < len(set) && passes(part) {
+			part := append([]int(nil), set[i:min(i+size, len(set))]...)
+			if len(part) < len(set) && try(part) {
 				set, n, shrunk = part, 2, true
 			}
 		}
 		for i := 0; i < len(set) && !shrunk && n > 2; i += size {
-			rest := append(append([]T(nil), set[:i]...), set[min(i+size, len(set)):]...)
-			if passes(rest) {
+			rest := append(append([]int(nil), set[:i]...), set[min(i+size, len(set)):]...)
+			if try(rest) {
 				set, n, shrunk = rest, max(n-1, 2), true
 			}
 		}
@@ -273,7 +293,7 @@ func ddmin[T any](set []T, passes func([]T) bool) []T {
 			n = min(n*2, len(set))
 		}
 	}
-	return set
+	return pick(set)
 }
 
 func withFactors(base Context, fs []Factor) Context {

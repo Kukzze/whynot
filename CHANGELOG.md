@@ -5,6 +5,10 @@ a minor version may change how commands behave.
 
 ## Unreleased
 
+### Changed
+- whynot runs your command fewer times when two or more differences cause a failure
+  together. It no longer tests the same mix of differences twice.
+
 ### Fixed
 - `whynot` names the missing program when `timeout` or `nohup` reports that it
   could not run the command.
