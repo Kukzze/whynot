@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -389,7 +390,7 @@ func (r Result) passed() bool { return r.Code == 0 && !r.TimedOut && r.Problem =
 // replay runs the command in a recreated context, with its output captured.
 // Any input is typed into the terminal, for commands that ask questions.
 func replay(parent context.Context, c Context, timeout time.Duration, input []string) Result {
-	path, _, err := program(c)
+	path, fullPath, err := program(c)
 	if err != nil {
 		return Result{Code: startCode(err), Output: err.Error()}
 	}
@@ -444,7 +445,12 @@ func replay(parent context.Context, c Context, timeout time.Duration, input []st
 		return Result{Code: 1, Problem: err.Error()}
 	}
 	adoptOrphans()
-	cmd, err := startCmd(c, build, path)
+	var cmd *exec.Cmd
+	if supportsResourceLimits && c.Limits.any() {
+		cmd, err = startCmdWithLimits(c, build, path, fullPath, env)
+	} else {
+		cmd, err = startCmd(c, build, path)
+	}
 	restore()
 	if slave != nil {
 		slave.Close()
@@ -549,4 +555,56 @@ func limitText(n uint64) string {
 		return "unlimited"
 	}
 	return strconv.FormatUint(n, 10)
+}
+
+type limitExecConfig struct {
+	Path     []byte   `json:"path"`
+	FullPath []byte   `json:"full_path"`
+	Argv     [][]byte `json:"argv"`
+	Shell    []byte   `json:"shell"`
+	Limits   Limits   `json:"limits"`
+}
+
+func init() {
+	if fdStr := os.Getenv("WHYNOT_LIMIT_FD"); fdStr != "" {
+		runLimitHelper(fdStr)
+	}
+}
+
+func startCmdWithLimits(c Context, build func(path string, args []string) *exec.Cmd, path, fullPath string, env []string) (*exec.Cmd, error) {
+	selfExe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	argv := c.argv()
+	rawArgv := make([][]byte, len(argv))
+	for i, a := range argv {
+		rawArgv[i] = []byte(a)
+	}
+	payload, err := json.Marshal(limitExecConfig{
+		Path:     []byte(path),
+		FullPath: []byte(fullPath),
+		Argv:     rawArgv,
+		Shell:    []byte(c.plainScriptShell()),
+		Limits:   c.Limits,
+	})
+	if err != nil {
+		r.Close()
+		w.Close()
+		return nil, err
+	}
+	go func() {
+		_, _ = w.Write(payload)
+		w.Close()
+	}()
+	cmd := build(selfExe, []string{selfExe})
+	cmd.ExtraFiles = []*os.File{r}
+	cmd.Env = append(append([]string(nil), env...), "WHYNOT_LIMIT_FD=3")
+	err = cmd.Start()
+	r.Close()
+	return cmd, err
 }
