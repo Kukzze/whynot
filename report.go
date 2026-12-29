@@ -177,7 +177,7 @@ func (p printer) list(heads [2]string, factors []Factor, untested, unchecked []s
 	p.f("%s %s %s\n", pad("", 24), p.bold(pad(heads[0], 34)), p.bold(heads[1]))
 	for _, f := range factors {
 		if f.Name == "PATH" && f.Good != nil && f.Bad != nil {
-			g, b := splitPath(*f.Good), splitPath(*f.Bad)
+			g, b := f.dirs()
 			p.f("%s %s %s\n", pad("PATH", 24), pad(fmt.Sprintf("%d folders", len(g)), 34), fmt.Sprintf("%d folders", len(b)))
 			p.only(heads[0], g, b)
 			p.only(heads[1], b, g)
@@ -264,7 +264,7 @@ func (p printer) cause(f Factor, lost string, place string, script bool) string 
 	case f.Name == "PATH" && f.Kind == "env" && len(f.Drop) > 0:
 		return "PATH also has " + folders(f.Drop) + " where it fails, so a different version of a program gets used"
 	case f.Kind == "env" && f.Name == "PATH" && f.Good != nil && f.Bad != nil:
-		g, b := splitPath(*f.Good), splitPath(*f.Bad)
+		g, b := f.dirs()
 		if sameFolders(g, b) {
 			return "PATH lists folders in a different order, so a different version of a program gets used"
 		}

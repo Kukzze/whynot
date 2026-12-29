@@ -24,6 +24,12 @@ type Factor struct {
 	Front  bool     // for PATH: they must come first
 	Drop   []string // for PATH: only these folders are in the way
 	apply  func(*Context)
+	from   [2]string // the systems Good and Bad were recorded on
+}
+
+// dirs splits both sides of a difference in PATH.
+func (f Factor) dirs() (good, bad []string) {
+	return splitPathOf(f.from[0], *f.Good), splitPathOf(f.from[1], *f.Bad)
 }
 
 // Report is what an explanation found.
@@ -178,7 +184,7 @@ func compare(good, bad Snapshot, host string, now map[string]string, raw bool) (
 			}
 		}
 		hidden := secret[k] || has(good.Redacted, k) || has(bad.Redacted, k)
-		factors = append(factors, Factor{Kind: "env", Name: k, Good: gv, Bad: bv, Hidden: hidden, apply: func(c *Context) {
+		factors = append(factors, Factor{Kind: "env", Name: k, Good: gv, Bad: bv, Hidden: hidden, from: [2]string{good.OS, bad.OS}, apply: func(c *Context) {
 			if gv == nil {
 				delete(c.Env, k)
 			} else {

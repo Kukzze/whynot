@@ -28,25 +28,6 @@ func openTerminal() (master, slave *os.File, err error) {
 	return nil, nil, errors.New("a test run has none on Windows yet")
 }
 
-// splitPath splits PATH, or another list of folders. A folder can be in quotes,
-// with a ; in its name. Empty parts mean nothing here.
-func splitPath(s string) []string {
-	var parts []string
-	start, quoted := 0, false
-	for i := 0; i <= len(s); i++ {
-		switch {
-		case i < len(s) && s[i] == '"':
-			quoted = !quoted
-		case i == len(s) || (s[i] == ';' && !quoted):
-			if p := s[start:i]; strings.Trim(p, `" `) != "" {
-				parts = append(parts, p)
-			}
-			start = i + 1
-		}
-	}
-	return parts
-}
-
 func joinPath(dirs []string) string { return strings.Join(dirs, ";") }
 
 // findProgram looks in PATH and not in the current folder first. cmd does look

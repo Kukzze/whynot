@@ -23,10 +23,6 @@ const hasTerminals = true
 // separators are what a name has when it says which folder the program is in.
 const separators = "/"
 
-// splitPath splits PATH, or another list of folders. An empty part means the
-// current folder.
-func splitPath(s string) []string { return strings.Split(s, ":") }
-
 func joinPath(dirs []string) string { return strings.Join(dirs, ":") }
 
 // findProgram also returns the path a shell would run it by. A script sees that
