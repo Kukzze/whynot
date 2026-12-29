@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -39,6 +41,46 @@ func TestRecordingsFromWindows(t *testing.T) {
 	b.write("bad.json", `{"version":1,"host":"`+host+`","os":"windows","exit_code":1,"context":{"argv":["x"],"cwd":"/","env":{}}}`)
 	if out, code := b.whynot(side{}, "explain", "--yes", "good.json", "bad.json"); code != 2 || !strings.Contains(out, "one recording is from Windows and the other is not") {
 		t.Errorf("exit %d\n%s", code, out)
+	}
+}
+
+// PATH looks different on Windows, and a recording can be read anywhere.
+func TestPathOfAnotherSystem(t *testing.T) {
+	t.Parallel()
+	b := newBox(t)
+	save := func(name, system, path string) Snapshot {
+		s := Snapshot{Version: 1, Host: "other", OS: system, Context: Context{Cwd: "/", Env: map[string]string{"PATH": path}}}
+		body, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.write(name, string(body))
+		return s
+	}
+	for _, c := range []struct {
+		goodOS, good, badOS, bad string
+		folders                  [2]int
+		onlyGood, onlyBad        []string
+	}{
+		{"windows", `C:\Common;C:\First`, "windows", `C:\Common;C:\Second`, [2]int{2, 2}, []string{`C:\First`}, []string{`C:\Second`}},
+		{"windows", `"D:\a;b";C:\Common;;`, "windows", `C:\Common`, [2]int{2, 1}, []string{`"D:\a;b"`}, nil},
+		{"linux", "/common:/a;b", "darwin", "/common:", [2]int{2, 2}, []string{"/a;b"}, []string{""}},
+		{"windows", `C:\Common;C:\First`, "linux", "/common:/second", [2]int{2, 2}, []string{`C:\Common`, `C:\First`}, []string{"/common", "/second"}},
+	} {
+		good, bad := save("good.json", c.goodOS, c.good), save("bad.json", c.badOS, c.bad)
+		want := fmt.Sprintf("%-24s %-34s %s\n", "PATH", fmt.Sprintf("%d folders", c.folders[0]), fmt.Sprintf("%d folders", c.folders[1]))
+		for _, d := range c.onlyGood {
+			want += "  only in good.json: " + d + "\n"
+		}
+		for _, d := range c.onlyBad {
+			want += "  only in bad.json: " + d + "\n"
+		}
+		if out, code := b.whynot(side{}, "diff", "good.json", "bad.json"); code != 0 || !strings.HasSuffix(out, want) {
+			t.Errorf("exit %d, want\n%s\ngot\n%s", code, want, out)
+		}
+		if out := setupDiff(good, bad, ""); !strings.HasSuffix(out, "PATH folders only where it works:\n  "+strings.Join(c.onlyGood, ", ")+"\n") {
+			t.Errorf("summary: %s", out)
+		}
 	}
 }
 

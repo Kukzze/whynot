@@ -20,10 +20,6 @@ import (
 // separators are what a name has when it says which folder the program is in.
 const separators = "/"
 
-// splitPath splits PATH, or another list of folders. An empty part means the
-// current folder.
-func splitPath(s string) []string { return strings.Split(s, ":") }
-
 // findProgram also returns the path a shell would run it by. A script sees that
 // one as $0, so "./job.sh" must not turn into a full path.
 func findProgram(name string, c Context) (typed, full string, err error) {

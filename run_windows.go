@@ -21,25 +21,6 @@ var errNotYet = errors.New("whynot cannot run a command again on Windows yet")
 // separators are what a name has when it says which folder the program is in.
 const separators = `\/:`
 
-// splitPath splits PATH, or another list of folders. A folder can be in quotes,
-// with a ; in its name. Empty parts mean nothing here.
-func splitPath(s string) []string {
-	var parts []string
-	start, quoted := 0, false
-	for i := 0; i <= len(s); i++ {
-		switch {
-		case i < len(s) && s[i] == '"':
-			quoted = !quoted
-		case i == len(s) || (s[i] == ';' && !quoted):
-			if p := s[start:i]; strings.Trim(p, `" `) != "" {
-				parts = append(parts, p)
-			}
-			start = i + 1
-		}
-	}
-	return parts
-}
-
 // findProgram looks in PATH and not in the current folder first. cmd does look
 // there first, and PowerShell does not. whynot starts the program itself, and
 // neither its own command line nor a recording says which of the two it was

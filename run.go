@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,6 +48,35 @@ func (t *tail) String() string {
 		_, b, _ = bytes.Cut(b, []byte("\n"))
 	}
 	return string(bytes.ToValidUTF8(b, []byte("?")))
+}
+
+// splitPath splits PATH, or another list of folders, for this system.
+func splitPath(s string) []string { return splitPathOf(runtime.GOOS, s) }
+
+// splitPathOf splits it the way the system does that it was recorded on, which
+// can be another one than this.
+func splitPathOf(goos, s string) []string {
+	if goos == "" { // a recording that does not say
+		goos = runtime.GOOS
+	}
+	if goos != "windows" {
+		return strings.Split(s, ":") // an empty part means the current folder
+	}
+	// A folder can be in quotes, with a ; in its name. Empty parts mean nothing.
+	var parts []string
+	start, quoted := 0, false
+	for i := 0; i <= len(s); i++ {
+		switch {
+		case i < len(s) && s[i] == '"':
+			quoted = !quoted
+		case i == len(s) || (s[i] == ';' && !quoted):
+			if p := s[start:i]; strings.Trim(p, `" `) != "" {
+				parts = append(parts, p)
+			}
+			start = i + 1
+		}
+	}
+	return parts
 }
 
 // lookPath finds a program the way a shell in that context would.
