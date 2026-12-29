@@ -5,6 +5,10 @@ a minor version may change how commands behave.
 
 ## Unreleased
 
+### Changed
+- whynot runs your command fewer times when two or more differences cause a failure
+  together. It no longer tests the same mix of differences twice (by @Kukzze).
+
 ## 0.7.0 - 2026-12-28
 
 ### Added
@@ -17,8 +21,6 @@ a minor version may change how commands behave.
   (by @mayursureshnair).
 
 ### Changed
-- whynot runs your command fewer times when two or more differences cause a failure
-  together. It no longer tests the same mix of differences twice.
 - `whynot explain` says which recording is missing or shows the latest pass and
   fail if the commands differ (by @kushagraks-io).
 - Explain that invalid `--timeout` values need a unit, with examples
