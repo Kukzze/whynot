@@ -184,7 +184,7 @@ func TestWindowsFailures(t *testing.T) {
 		{"PATHEXT leaves out batch files", nil, map[string]string{`tools\faketool.cmd`: "@exit 0\r\n"},
 			side{env: []string{`Path=@\tools`}}, side{env: []string{`Path=@\tools`, "PATHEXT=.COM;.EXE"}},
 			[]string{"--", "faketool"},
-			[]string{"1 causes the failure", "PATHEXT is set where it fails (.COM;.EXE), but not where it works", "faketool: command not found", "Remove-Item Env:PATHEXT"}},
+			[]string{"1 causes the failure", "PATHEXT is set where it fails (.COM;.EXE), but not where it works", "faketool: command not found", "$env:PATHEXT = $null"}},
 		{"code for cmd", nil, nil,
 			side{env: []string{"MODE=a b"}}, side{env: []string{"MODE=c"}},
 			[]string{"-c", `if not "%MODE%"=="a b" (echo wrong mode & exit 4)`},
@@ -557,32 +557,83 @@ func TestEnvAndDiffOnWindows(t *testing.T) {
 	}
 }
 
-// A line to copy has to give the same value in the shell it is for.
+// A line to copy has to give the same value in the shell it is for. A program
+// that the shell starts looks at it, because an empty value is not the same as
+// no variable.
 func TestFixesOnWindows(t *testing.T) {
 	t.Parallel()
-	for _, v := range []string{"plain", "", "a b", "it's", "it’s", `"x" & y`, "50%", "%PATH%", "$env:PATH `n $(1)", "a;b", `C:\my dir\`, "日本", "^a^"} {
+	b := windowsBox(t, "helper.exe")
+	seen := func(cmd *exec.Cmd, before string) string {
+		t.Helper()
+		cmd.Dir = b.dir
+		if cmd.Env = os.Environ(); before != "" {
+			cmd.Env = append(cmd.Env, before)
+		}
+		out, err := cmd.Output()
+		if err != nil {
+			t.Error(cmd, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	in := func(shell, line, before string) string {
+		t.Helper()
+		return seen(exec.Command(shell, "-NoProfile", "-Command",
+			"[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; "+line+`; & .\helper.exe value V`), before)
+	}
+	inCmd := func(line, before string) string {
+		t.Helper()
+		b.write("t.cmd", "@chcp 65001 >nul\r\n@"+line+"\r\n@.\\helper.exe value V\r\n")
+		return seen(exec.Command(b.dir+`\t.cmd`), before)
+	}
+	old, now := system32+powerShell, "" // PowerShell 7.5 or newer, if there is one
+	if p, err := exec.LookPath("pwsh"); err == nil && seen(exec.Command(p, "-NoProfile", "-Command", "$PSVersionTable.PSVersion -ge '7.5'"), "") == "True" {
+		now = p
+	}
+	for _, v := range []string{"plain", "a b", "it's", "it’s", `"x" & y`, "50%", "%PATH%", "$env:PATH `n $(1)", "a;b", `C:\my dir\`, "日本", "^a^"} {
 		first, second, hasCmd := strings.Cut(systemFix(Factor{Kind: "env", Name: "V", Good: &v}, "terminal", v), "\n")
 		line, _, _ := strings.Cut(first, "   (")
-		out, err := exec.Command(system32+powerShell, "-NoProfile", "-Command",
-			"[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; "+line+`; [Console]::Write("<$env:V>")`).Output()
-		if string(out) != "<"+v+">" || err != nil {
-			t.Errorf("%q as %s gives %q, %v", v, line, out, err)
+		want := fmt.Sprintf("%q true", v)
+		if got := in(old, line, ""); got != want {
+			t.Errorf("%q as %s gives %s", v, line, got)
 		}
 		if hasCmd == strings.ContainsAny(v, `%"`) {
 			t.Errorf("%q: %s\n%s", v, first, second)
 		}
-		if !hasCmd || v == "" { // which takes the variable away
+		if !hasCmd {
 			continue
 		}
 		_, line, _ = strings.Cut(second, "in cmd:  ")
-		b := newBox(t)
-		b.write("t.cmd", "@chcp 65001 >nul\r\n@"+line+"\r\n@set V\r\n")
-		cmd := exec.Command(b.dir + `\t.cmd`)
-		cmd.Env = []string{"PATH=" + system32}
-		if out, _ := cmd.Output(); string(out) != "V="+v+"\r\n" {
-			t.Errorf("%q as %s gives %q", v, line, out)
+		if got := inCmd(line, ""); got != want {
+			t.Errorf("%q as %s gives %s", v, line, got)
 		}
 	}
+
+	const none, empty = `"" false`, `"" true`
+	fixed := systemFix(Factor{Kind: "env", Name: "V", Good: ptr("")}, "terminal", "")
+	if want := "$env:V = ''   (in PowerShell 7.5 or newer, before the command)\n       (cmd, and PowerShell before 7.5, take away a variable that is set to nothing)"; fixed != want {
+		t.Errorf("an empty value: %s", fixed)
+	}
+	if got := systemFix(Factor{Kind: "env", Name: "A(1)", Good: ptr("")}, "terminal", ""); !strings.Contains(got, "to:  ''\n") || !strings.Contains(got, "take away") {
+		t.Errorf("an empty value with an odd name: %s", got)
+	}
+	if now == "" {
+		t.Log("no PowerShell 7.5 or newer here to try an empty value in")
+	} else if got := in(now, "$env:V = ''", "V=x"); got != empty {
+		t.Errorf("a new PowerShell leaves %s", got)
+	}
+	if a, b := in(old, "$env:V = ''", "V=x"), inCmd(`set "V="`, "V=x"); a != none || b != none { // what the note says
+		t.Errorf("Windows PowerShell leaves %s, and cmd %s", a, b)
+	}
+
+	first, second, _ := strings.Cut(systemFix(Factor{Kind: "env", Name: "V", Bad: ptr("")}, "terminal", ""), "\n")
+	line, _, _ := strings.Cut(first, "   (")
+	_, cmdLine, _ := strings.Cut(second, "in cmd:  ")
+	for _, before := range []string{"V=", "V=x"} {
+		if a, b := in(old, line, before), inCmd(cmdLine, before); a != none || b != none {
+			t.Errorf("without %s: %s leaves %s, and %s leaves %s", before, line, a, cmdLine, b)
+		}
+	}
+
 	for _, c := range []struct {
 		f           Factor
 		place, want string
