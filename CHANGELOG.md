@@ -8,10 +8,16 @@ a minor version may change how commands behave.
 ### Added
 - `record`, `explain`, `env` and `diff` work on Windows, also for batch files. Test
   runs have no terminal there, and `cron`, `ci` and `ssh` do not work yet (by @Kukzze).
+- Clues for Python `UnicodeEncodeError: 'ascii' codec` errors and shell
+  `setlocale` warnings, leading with `LC_ALL` updates or unsetting `LC_ALL`
+  and keeping warnings from hiding more specific clues such as a missing
+  program. Thanks to Rishi Yadav (@Rishi9105), in #142.
 
 ## 0.7.0 - 2026-12-28
 
 ### Added
+- A screenshot of the GitHub Action report is now in the README
+  (by @Rishi9105).
 - `whynot` now records, compares, and tests stack (`-s`), address-space (`-v`),
   file-size (`-f`), process (`-u`), and core-file (`-c`) resource limits
   (by @vimalsamdramathanvs).
