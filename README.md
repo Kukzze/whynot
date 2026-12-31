@@ -101,6 +101,9 @@ whynot env -o ci.json            # there
 whynot diff ci.json              # here
 ```
 
+Both `diff` and `--list` show a `machine` line when the host name, operating
+system or processor differs.
+
 Or put `whynot env` at the top of a CI job to print its setup, with secrets hidden.
 
 **The command asks a question?** Nobody can answer it in cron or CI, and whynot
@@ -130,6 +133,8 @@ If it passes, nothing changes. If it fails, the step fails with the same exit
 code, and the job's summary page shows the end of the output and a likely
 cause. With one failing run there is no proof, so it is labeled a clue.
 For example, if `timeout` or `nohup` cannot find a program, the clue names it.
+It also recognizes missing Python and Node packages. For Python, check which
+interpreter ran the command. Node file paths such as `./config` are ignored.
 
 **The command runs once.** The action never uses `explain` or `cron`, so it is
 safe for a deploy.
@@ -161,6 +166,29 @@ can miss some, and it holds your user name, machine name and folders.
 | `version` | The whynot release to use. |
 | `whynot-path` | A whynot program you already have, so nothing is downloaded. |
 
+| Output | |
+| --- | --- |
+| `exit-code` | The command's exit code, including `0` on success. |
+| `clue` | The clue from the report, or an empty string on success or when no clue is available. |
+
+Give the step an `id` to use its outputs later. The clue can contain text
+from the command, so pass it through `env` and quote it in the shell.
+
+```yaml
+- uses: thecodeworm/whynot@v0
+  id: tests
+  with:
+    run: ./test.sh
+- if: failure()
+  env:
+    CLUE: ${{ steps.tests.outputs.clue }}
+  run: echo "$CLUE"
+```
+
+The Action uses `whynot summary --clue-file FILE` to save the clue separately
+from the Markdown report. With an older whynot that lacks this option, the
+report still works and the `clue` output is empty.
+
 Good to know:
 
 - It works on Linux and macOS runners, x64 and arm64. Not on Windows.
@@ -169,8 +197,8 @@ Good to know:
 - The version is fixed for each release of the action, so a new whynot cannot
   change your job until you update.
 - Errors and normal output are merged into one stream.
-- `GITHUB_ENV` and `GITHUB_PATH` work. Step outputs written to `GITHUB_OUTPUT`
-  are not passed on.
+- `GITHUB_ENV` and `GITHUB_PATH` work. The command gets its own `GITHUB_OUTPUT`
+  file. Its outputs stay private to the command.
 - The summary repeats the last lines of the output. Secrets that GitHub or
   whynot recognize are hidden. Nothing is uploaded anywhere else.
 
@@ -206,11 +234,17 @@ shell, the time zone, whether there is a terminal, umask, and the open-file limi
 - **Find causes outside that list,** such as a missing file, the network, or
   different program versions on two machines. It says "Not explained" instead
   of guessing. When the error itself says enough, it adds a clue, labeled as not
-  proven: missing folders and broken links, sudo passwords, files that
+  proven: missing folders and broken links, a missing program on the `#!` line
+  of a script, sudo passwords, files that
   belong to someone else, options that differ
   between Mac and Linux, locale errors and warnings (such as Python's ASCII
   codec error or `setlocale` warnings), and hidden characters or Windows line
-  endings in a script.
+  endings in a script. For `Exec format error` or `bad CPU type in executable`,
+  the program may be damaged or built for another processor or operating system.
+  Run `file ./tool` to see what `./tool` was built for. It also says when a
+  shared library is missing, or the program was built for a newer Linux, and
+  when Docker cannot be reached or this account may not use it, and when a
+  program needs a screen or `TERM` is not set.
 - **Fully compare two machines.** You can copy a recording over from CI
   (`record -o run.json`) and run `whynot explain good.json bad.json`, but
   settings that only make sense on the other machine are listed, not tested.
@@ -234,6 +268,8 @@ shell, the time zone, whether there is a terminal, umask, and the open-file limi
 
 Add `--yes` to skip the question and `--json` for output a program can read. In
 `--json`, `setup_notes` holds what whynot had to assume about cron or ssh here.
+For `whynot cron --yes --json -- date +%F`, it also warns that cron treats
+`%` as a line break. BusyBox cron treats it literally.
 
 | Exit code | `cron`, `ci`, `ssh` | `explain` |
 | --- | --- | --- |

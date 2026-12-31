@@ -5,7 +5,32 @@ a minor version may change how commands behave.
 
 ## Unreleased
 
+### Fixed
+- `diff` and `explain` show the part of a long value where the two sides
+  differ, so two values that differ only near the end no longer look the same
+  (#96).
+- `diff` and `--list` now show differences in host name, operating system
+  and processor (#98).
+- `whynot cron --json` includes the warning about `%` in `setup_notes` when
+  you pass a command directly. BusyBox cron has no such warning.
+  Fixed by Muhammad Usama (@MUHAMMADUSAMA64874) in #100.
+
 ### Added
+- Clues for missing Python and Node packages, including scoped Node packages.
+  Thanks to @tanishkavg08-ui, in #144.
+- A clue when a program may be damaged or built for another processor or
+  operating system (by @SuNeK9).
+- Clues when a program cannot start because a shared library is missing, on
+  Linux and Mac, or because it was built for a newer Linux
+  (by @SamsonEnochRepos).
+- Clues when Docker cannot be reached, or this account may not use it,
+  including the new messages of Docker 29 (by @SamsonEnochRepos).
+- Clues when a program needs a screen, such as a browser or Matplotlib, or
+  when `TERM` is not set (by @SamsonEnochRepos).
+- A clue when a script is there, but the program on its `#!` line is not
+  (by @SamsonEnochRepos).
+- The GitHub Action exposes `exit-code` and `clue` for later steps.
+  `whynot summary --clue-file FILE` also saves the clue separately (by @sam2900).
 - Clues for Python `UnicodeEncodeError: 'ascii' codec` errors and shell
   `setlocale` warnings, leading with `LC_ALL` updates or unsetting `LC_ALL`
   and keeping warnings from hiding more specific clues such as a missing
@@ -14,6 +39,11 @@ a minor version may change how commands behave.
 ### Changed
 - whynot runs your command fewer times when two or more differences cause a failure
   together. It no longer tests the same mix of differences twice (by @Kukzze).
+
+### Fixed
+- Shell values with octal escapes now round-trip when the escaped byte is
+  followed by a digit (by @Aditya-ha11).
+- Shell values beginning with `=` are quoted safely for Zsh.
 
 ## 0.7.0 - 2026-12-28
 
