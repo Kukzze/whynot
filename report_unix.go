@@ -8,7 +8,8 @@ import (
 )
 
 func shellQuote(s string) string {
-	if plainWord.MatchString(s) {
+	// Zsh expands an initial = as a path, even in an assignment value.
+	if plainWord.MatchString(s) && !strings.HasPrefix(s, "=") {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"

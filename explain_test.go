@@ -75,6 +75,9 @@ func TestPathOfAnotherSystem(t *testing.T) {
 		for _, d := range c.onlyBad {
 			want += "  only in bad.json: " + d + "\n"
 		}
+		if c.goodOS != c.badOS {
+			want += fmt.Sprintf("\nDifferences whynot cannot switch:\n  - machine: other (%s/) vs other (%s/)\n", c.goodOS, c.badOS)
+		}
 		if out, code := b.whynot(side{}, "diff", "good.json", "bad.json"); code != 0 || !strings.HasSuffix(out, want) {
 			t.Errorf("exit %d, want\n%s\ngot\n%s", code, want, out)
 		}
@@ -158,5 +161,21 @@ func TestMakeXargsClue(t *testing.T) {
 	}
 	if got := clue("cat: notes.txt: No such file or directory", failing{code: 1}); got != "" {
 		t.Errorf("clue = %q, want no clue", got)
+	}
+}
+
+func TestMissingPackageClue(t *testing.T) {
+	for _, tc := range []struct{ output, want string }{
+		{"Traceback (most recent call last):\nModuleNotFoundError: No module named 'requests'", "the Python package requests is not installed there, or a different Python ran the command."},
+		{"Error: Cannot find module 'express'\nRequire stack:", "the Node package express is not installed there."},
+		{"Error: Cannot find module '@scope/pkg'", "the Node package @scope/pkg is not installed there."},
+		{"Error: Cannot find module './config'", ""},
+		{"Error: Cannot find module '/app/config.js'", ""},
+		{"Error: Cannot find module '../config'", ""},
+		{"Error: connection refused", ""},
+	} {
+		if got := errorClue(tc.output); got != tc.want {
+			t.Errorf("errorClue(%q) = %q, want %q", tc.output, got, tc.want)
+		}
 	}
 }

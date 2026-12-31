@@ -81,7 +81,20 @@ func shellValue(s string) (text, note string) {
 		return shellQuote(s), ""
 	}
 	start, end, quote, percent := `"$(printf '`, `')"`, `'\''`, "%%"
-	if strings.HasSuffix(s, "\n") { // which $(...) would take off
+	ansiC := strings.HasPrefix(s, "-")
+	if !ansiC {
+		for i := 0; i < len(s); {
+			r, size := utf8.DecodeRuneInString(s[i:])
+			if r == utf8.RuneError && size == 1 && i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9' {
+				ansiC = true
+				break
+			}
+			i += size
+		}
+	}
+	if ansiC { // an octal escape next to a digit or leading minus needs ANSI-C quoting
+		start, end, quote, percent, note = "$'", "'", `\'`, "%", needsBash
+	} else if strings.HasSuffix(s, "\n") { // which $(...) would take off
 		start, end, quote, percent, note = "$'", "'", `\'`, "%", needsBash
 	}
 	var b strings.Builder
@@ -122,6 +135,67 @@ func (f Factor) show(v *string) string {
 		return clean(*v, 400) // both ends of a path matter
 	}
 	return clean(*v, 70)
+}
+
+// shown reports whether show prints the value itself, rather than a word for
+// not set, empty or hidden.
+func (f Factor) shown(v *string) bool {
+	if v == nil || *v == "" {
+		return false
+	}
+	return !(f.Kind == "env" && (f.Hidden || *v == hiddenValue || isSecret(f.Name, *v)))
+}
+
+// showPair returns both values of a factor, short enough for the place they are
+// printed in. When the two would be cut to the same text although they differ,
+// it keeps the part where they differ instead, so they never look the same.
+func (f Factor) showPair(limit int) (good, bad string) {
+	good, bad = clean(f.show(f.Good), limit), clean(f.show(f.Bad), limit)
+	if good != bad || !f.shown(f.Good) || !f.shown(f.Bad) {
+		return good, bad
+	}
+	return differ(*f.Good, *f.Bad, limit)
+}
+
+// differ shortens two values that look the same after cutting, keeping the part
+// where they differ. It works on runes, so no character is cut in half, and it
+// cleans the text first, because a value can come from another machine.
+func differ(a, b string, limit int) (string, string) {
+	if limit < 8 {
+		limit = 8
+	}
+	ra := []rune(clean(a, len([]rune(a))))
+	rb := []rune(clean(b, len([]rune(b))))
+	same := 0
+	for same < len(ra) && same < len(rb) && ra[same] == rb[same] {
+		same++
+	}
+	start := same - limit/3 // keep a little of what comes before the difference
+	if start < 0 {
+		start = 0
+	}
+	return window(ra, start, limit), window(rb, start, limit)
+}
+
+// window cuts r to at most limit runes from start, and marks what it left out.
+func window(r []rune, start, limit int) string {
+	prefix := ""
+	if start > 0 {
+		prefix = "..."
+	}
+	room := limit - len(prefix)
+	if room < 1 {
+		room = 1
+	}
+	end := start + room
+	if end > len(r) {
+		end = len(r)
+	}
+	s := prefix + string(r[start:end])
+	if end < len(r) {
+		s += "..."
+	}
+	return s
 }
 
 // setup prints one place's settings, for the top of a CI log.
@@ -174,18 +248,25 @@ func (p printer) list(heads [2]string, factors []Factor, untested, unchecked []s
 		p.f("No differences found.\n")
 		return
 	}
-	p.f("%s %s %s\n", pad("", 24), p.bold(pad(heads[0], 34)), p.bold(heads[1]))
-	for _, f := range factors {
-		if f.Name == "PATH" && f.Good != nil && f.Bad != nil {
-			g, b := f.dirs()
-			p.f("%s %s %s\n", pad("PATH", 24), pad(fmt.Sprintf("%d folders", len(g)), 34), fmt.Sprintf("%d folders", len(b)))
-			p.only(heads[0], g, b)
-			p.only(heads[1], b, g)
-			continue
+	if len(factors) > 0 {
+		p.f("%s %s %s\n", pad("", 24), p.bold(pad(heads[0], 34)), p.bold(heads[1]))
+		for _, f := range factors {
+			if f.Name == "PATH" && f.Good != nil && f.Bad != nil {
+				g, b := f.dirs()
+				p.f("%s %s %s\n", pad("PATH", 24), pad(fmt.Sprintf("%d folders", len(g)), 34), fmt.Sprintf("%d folders", len(b)))
+				p.only(heads[0], g, b)
+				p.only(heads[1], b, g)
+				continue
+			}
+			good, bad := f.showPair(30)
+			p.f("%s %s %s\n", pad(clean(f.Name, 20), 24), pad(good, 34), bad)
 		}
-		p.f("%s %s %s\n", pad(clean(f.Name, 20), 24), pad(clean(f.show(f.Good), 30), 34), clean(f.show(f.Bad), 30))
 	}
-	p.untested(untested)
+	heading := "Differences whynot cannot switch"
+	if len(factors) > 0 {
+		heading = "\n" + heading
+	}
+	p.untested(heading, untested)
 	p.unchecked(unchecked)
 }
 
@@ -203,11 +284,11 @@ func (p printer) unchecked(u []string) {
 	}
 }
 
-func (p printer) untested(u []string) {
+func (p printer) untested(heading string, u []string) {
 	if len(u) == 0 {
 		return
 	}
-	p.f("\nDifferences whynot cannot test here:\n")
+	p.f("%s:\n", heading)
 	for _, s := range u {
 		p.f("  - %s\n", clean(s, 400))
 	}
@@ -274,16 +355,19 @@ func (p printer) cause(f Factor, lost string, place string, script bool) string 
 	case f.Kind == "env" && f.Good == nil:
 		return fmt.Sprintf("%s is set where it fails (%s), but not where it works", f.Name, f.show(f.Bad))
 	case f.Kind == "env":
-		return fmt.Sprintf("%s is %s where it fails, but %s where it works", f.Name, f.show(f.Bad), f.show(f.Good))
+		good, bad := f.showPair(70)
+		return fmt.Sprintf("%s is %s where it fails, but %s where it works", f.Name, bad, good)
 	case f.Kind == "cwd":
-		return fmt.Sprintf("it runs in %s instead of %s", f.show(f.Bad), f.show(f.Good))
+		good, bad := f.showPair(400)
+		return fmt.Sprintf("it runs in %s instead of %s", bad, good)
 	case f.Kind == "tty":
 		if strings.HasPrefix(*f.Bad, "no") {
 			return "there is no terminal where it fails, and the command needs one"
 		}
 		return fmt.Sprintf("the terminal is different (%s, but %s where it works)", *f.Bad, *f.Good)
 	}
-	return fmt.Sprintf("%s is %s where it fails, but %s where it works", f.Name, f.show(f.Bad), f.show(f.Good))
+	good, bad := f.showPair(70)
+	return fmt.Sprintf("%s is %s where it fails, but %s where it works", f.Name, bad, good)
 }
 
 // fix suggests a change in the format the failing place uses.
@@ -605,7 +689,7 @@ func (p printer) report(r Report, recordedExit int, recordedErr string) {
 	if r.Script != "" {
 		p.f("\nTo find common mistakes in the script:  shellcheck %s\n", clean(shellQuote(r.Script), 300))
 	}
-	p.untested(r.Untested)
+	p.untested("\nDifferences whynot cannot test here", r.Untested)
 	p.unchecked(r.Unchecked)
 }
 
