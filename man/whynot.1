@@ -91,6 +91,11 @@ when the commands differ.
 Print this setup, with secrets hidden, or save it.
 .It Cm diff
 Compare a saved setup with this shell, or two with each other.
+Both
+.Cm diff
+and
+.Fl -list
+show when the host name, operating system or processor differs.
 Runs nothing.
 .It Cm summary
 Write a Markdown report about a command that just failed here, from a file with
@@ -101,6 +106,8 @@ If
 or
 .Xr nohup 1
 cannot find a program, the clue names it.
+It names missing Python and Node packages and suggests checking the Python interpreter.
+Relative and absolute Node file paths do not trigger a package clue.
 It also adds clues for Python ASCII locale errors and
 .Ql setlocale
 warnings, without letting a warning hide a more specific clue.
@@ -112,6 +119,15 @@ the program may be damaged or built for another processor or operating system.
 Use
 .Ql file ./tool
 to see what the program was built for.
+It also adds a clue when a shared library is missing, or when the program needs
+a newer glibc than this Linux has.
+Another clue says when Docker cannot be reached, or this account may not use it.
+Others say when a program needs a screen, or
+.Ev TERM
+is not set.
+When a script is there, but the program on its
+.Ql #!
+line is not, the clue names both.
 The GitHub Action uses this report.
 .It Cm list
 Show recordings, newest first.

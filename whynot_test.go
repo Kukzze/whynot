@@ -65,7 +65,7 @@ func (b box) write(name, body string) {
 const onWindows = filepath.Separator == '\\'
 
 // needsUnix skips a test on Windows, which does not have what it needs.
-func needsUnix(t *testing.T, what string) {
+func needsUnix(t testing.TB, what string) {
 	t.Helper()
 	if onWindows {
 		t.Skip("needs " + what)
@@ -385,6 +385,58 @@ func TestOtherMachine(t *testing.T) {
 	}
 	if len(untested) < 2 {
 		t.Errorf("untested: %v", untested)
+	}
+}
+
+func TestListMachineDifferences(t *testing.T) {
+	t.Parallel()
+	b := newBox(t)
+	good := Snapshot{Version: 1, Host: "box", OS: "linux", Arch: "amd64",
+		Context: Context{Argv: []string{"x"}, Env: map[string]string{"HOME": "/home/a"}}}
+	if _, err := good.save(filepath.Join(b.dir, "good.json")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ host, os, arch string }{
+		{"box", "darwin", "amd64"}, {"box", "linux", "arm64"}, {"ci", "linux", "amd64"}, {"box", "linux", "amd64"},
+	} {
+		bad := Snapshot{Version: 1, Host: tc.host, OS: tc.os, Arch: tc.arch, ExitCode: 1,
+			Context: Context{Argv: []string{"x"}, Env: map[string]string{"HOME": "/home/a"}}}
+		if _, err := bad.save(filepath.Join(b.dir, "bad.json")); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"diff"}, {"explain", "--list"}} {
+			out, code := b.whynot(side{}, append(args, "good.json", "bad.json")...)
+			different := tc.host != good.Host || tc.os != good.OS || tc.arch != good.Arch
+			if !different {
+				if code != 0 || out != "No differences found.\n" {
+					t.Errorf("%v %+v: exit %d\n%q", args, tc, code, out)
+				}
+				continue
+			}
+			if code != 0 || strings.Contains(out, "No differences found") ||
+				strings.Contains(out, "good.json") || strings.Contains(out, "works") ||
+				!strings.HasPrefix(out, "Differences whynot cannot switch:\n  - machine: ") {
+				t.Errorf("%v %+v: exit %d\n%q", args, tc, code, out)
+			}
+		}
+	}
+	bad := Snapshot{Version: 1, Host: "box", OS: "darwin", Arch: "amd64", ExitCode: 1,
+		Context: Context{Argv: []string{"x"}, Env: map[string]string{"HOME": "/home/b"}}}
+	if _, err := bad.save(filepath.Join(b.dir, "bad.json")); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"diff"}, {"explain", "--list"}} {
+		out, code := b.whynot(side{}, append(args, "good.json", "bad.json")...)
+		if code != 0 || !strings.Contains(out, "/home/a") || !strings.Contains(out, "/home/b") ||
+			!strings.Contains(out, "\nDifferences whynot cannot switch:\n  - machine: ") {
+			t.Errorf("%v different HOME: exit %d\n%q", args, code, out)
+		}
+	}
+	archBad := Snapshot{Version: 1, Host: "box", OS: "linux", Arch: "arm64", ExitCode: 1,
+		Context: Context{Argv: []string{"x"}, Env: map[string]string{"HOME": "/home/a"}}}
+	_, _, _, untested, _ := compare(good, archBad, "box", nil, false)
+	if !strings.Contains(strings.Join(untested, "\n"), "machine:") {
+		t.Errorf("compare raw=false arch-only diff: untested=%v", untested)
 	}
 }
 
